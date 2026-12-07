@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -156,10 +157,18 @@ fun HomeScreen(
                 Text(
                     title,
                     color = if (selected) Color.White else Color.White.copy(alpha = 0.6f),
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    fontSize = 16.sp,
-                    modifier = Modifier.clickable { tab = i }.padding(horizontal = 12.dp, vertical = 8.dp)
-                        .semantics { this.selected = selected; role = Role.Tab },
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    fontSize = 15.sp,
+                    modifier = Modifier.clickable { tab = i }.padding(horizontal = 10.dp, vertical = 8.dp)
+                        .semantics { this.selected = selected; role = Role.Tab }
+                        .drawBehind {
+                            if (selected) drawLine(
+                                app.voicespace.ui.theme.Rift.Cyan,
+                                androidx.compose.ui.geometry.Offset(0f, size.height + 4.dp.toPx()),
+                                androidx.compose.ui.geometry.Offset(size.width, size.height + 4.dp.toPx()),
+                                strokeWidth = 2.dp.toPx(),
+                            )
+                        },
                 )
             }
         }

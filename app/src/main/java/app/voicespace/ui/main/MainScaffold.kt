@@ -1,5 +1,29 @@
 package app.voicespace.ui.main
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import app.voicespace.ui.theme.Rift
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
@@ -78,27 +102,17 @@ fun MainScaffold() {
         bottomBar = {
             Column {
             MiniPlayer()
-            if (showBar) NavigationBar {
-                tabs.forEach { tab ->
-                    val selected = destination?.hierarchy?.any { it.hasRoute(tab.routeClass) } == true
-                    val isRecord = tab.route == RecordRoute
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = {
-                            nav.navigate(tab.route) {
-                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = { Icon(if (selected) tab.selectedIcon else tab.icon, null) },
-                        label = { Text(tab.label) },
-                        colors = if (isRecord) NavigationBarItemDefaults.colors(
-                            unselectedIconColor = MaterialTheme.colorScheme.primary,
-                        ) else NavigationBarItemDefaults.colors(),
-                    )
-                }
-            }
+            if (showBar) RiftNavBar(
+                tabs = tabs,
+                isSelected = { tab -> destination?.hierarchy?.any { it.hasRoute(tab.routeClass) } == true },
+                onSelect = { tab ->
+                    nav.navigate(tab.route) {
+                        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                },
+            )
             }
         },
     ) { padding ->
@@ -161,6 +175,61 @@ fun MainScaffold() {
                 EditProfileScreen(onboarding = false, onDone = { nav.popBackStack() }, onBack = { nav.popBackStack() })
             }
             composable<SettingsRoute> { SettingsScreen(onBack = { nav.popBackStack() }) }
+        }
+    }
+}
+
+/** Floating glass bar; Record is a glowing portal in the middle. */
+@Composable
+private fun RiftNavBar(tabs: List<Tab>, isSelected: (Tab) -> Boolean, onSelect: (Tab) -> Unit) {
+    Box(
+        Modifier.fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Rift.Void.copy(alpha = 0.9f))))
+            .navigationBarsPadding()
+            .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(24.dp))
+                .background(Rift.Nebula.copy(alpha = 0.85f))
+                .border(1.dp, Rift.Line, RoundedCornerShape(24.dp))
+                .selectableGroup(),
+            horizontalArrangement = Arrangement.SpaceAround,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            tabs.forEach { tab ->
+                val selected = isSelected(tab)
+                if (tab.route == RecordRoute) {
+                    Box(
+                        Modifier.size(56.dp)
+                            .drawBehind {
+                                drawCircle(Brush.radialGradient(listOf(Rift.Violet.copy(alpha = 0.7f), Color.Transparent)), size.minDimension * 0.85f)
+                            }
+                            .clip(CircleShape)
+                            .background(Brush.radialGradient(listOf(Rift.Violet, Color(0xFF5A3FD6))))
+                            .border(2.dp, Rift.Cyan.copy(alpha = if (selected) 0.9f else 0.4f), CircleShape)
+                            .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(tab) })
+                            .semantics { contentDescription = tab.label },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Filled.Mic, null, tint = Rift.Starlight, modifier = Modifier.size(26.dp)) }
+                } else {
+                    Box(
+                        Modifier.size(52.dp).clip(CircleShape)
+                            .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(tab) })
+                            .semantics { contentDescription = tab.label },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            if (selected) tab.selectedIcon else tab.icon, null,
+                            tint = if (selected) Rift.Cyan else Rift.Muted,
+                            modifier = Modifier.size(24.dp),
+                        )
+                        if (selected) Box(
+                            Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp).size(4.dp)
+                                .background(Rift.Cyan, CircleShape),
+                        )
+                    }
+                }
+            }
         }
     }
 }

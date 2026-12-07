@@ -65,6 +65,11 @@ import app.voicespace.domain.Formatters
 import app.voicespace.player.PlayerController
 import app.voicespace.player.PlayerUi
 import app.voicespace.ui.common.Avatar
+import app.voicespace.ui.common.CommunityIcon
+import app.voicespace.ui.theme.Rift
+import app.voicespace.ui.theme.Unbounded
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 import app.voicespace.ui.visual.VisualPalette
 import app.voicespace.ui.visual.VisualStyle
 import app.voicespace.ui.visual.VoiceVisual
@@ -223,7 +228,7 @@ private fun ReelPage(
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 72.dp)) {
                 Text(
                     "@$handle",
-                    color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp,
+                    color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, fontFamily = Unbounded,
                     modifier = Modifier.clickable { actions.onOpenAuthor(post.authorId) },
                 )
                 Text(" · ${Formatters.ago(post.createdAt)}", color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp)
@@ -235,15 +240,19 @@ private fun ReelPage(
                 )
             }
             post.communityName?.let { name ->
-                Text(
-                    name,
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    modifier = Modifier.padding(top = 8.dp)
-                        .background(Color.White.copy(alpha = 0.18f), RoundedCornerShape(50))
+                Row(
+                    Modifier.padding(top = 8.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Rift.Violet.copy(alpha = 0.2f))
+                        .border(1.dp, Rift.Violet.copy(alpha = 0.5f), RoundedCornerShape(50))
                         .clickable(enabled = actions.onOpenCommunity != null) { actions.onOpenCommunity?.invoke(post.communityId) }
-                        .padding(horizontal = 12.dp, vertical = 5.dp),
-                )
+                        .padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CommunityIcon(post.communityIconUrl, name, 22.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text(name, color = Color.White, fontSize = 13.sp)
+                }
             }
             Spacer(Modifier.height(6.dp))
             val duration = (if (isCurrent && playerUi.durationMs > 0) playerUi.durationMs else post.durationMs).coerceAtLeast(1)
@@ -257,7 +266,7 @@ private fun ReelPage(
                 },
                 enabled = isCurrent,
                 colors = SliderDefaults.colors(
-                    thumbColor = Color.White, activeTrackColor = palette.primary, inactiveTrackColor = Color.White.copy(alpha = 0.3f),
+                    thumbColor = Color.White, activeTrackColor = Rift.Cyan, inactiveTrackColor = Color.White.copy(alpha = 0.3f),
                     disabledThumbColor = Color.White.copy(alpha = 0.6f), disabledInactiveTrackColor = Color.White.copy(alpha = 0.3f),
                 ),
                 modifier = Modifier.height(28.dp),

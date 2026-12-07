@@ -1,0 +1,11 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Themed-icon version: outline only, one colour (the launcher tints it). -->
+    <group android:translateX="22" android:translateY="22" android:scaleX="0.32" android:scaleY="0.32">
+        <group android:rotation="-18" android:pivotX="100" android:pivotY="100">
+            <path android:strokeColor="#FFFFFFFF" android:strokeWidth="8" android:pathData="M30,100a70,28 0 1,0 140,0a70,28 0 1,0 -140,0" />
+        </group>
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="8" android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M30,102H64C69,102 69,90 74,90S79,116 84,116S89,76 94,76S99,128 104,128S109,70 114,70S119,120 124,120S129,96 134,96H170" />
+    </group>
+</vector>

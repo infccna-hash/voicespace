@@ -264,5 +264,12 @@ select pg_temp.must_fail($$insert into public.posts (community_id, author_id, au
                            values ('10000000-0000-0000-0000-000000000001', auth.uid(), auth.uid() || '/x.m4a', 3000, '[1,2,3]')$$,
                          'envelope must be an object');
 
+-- ── rift style (migration 08)
+reset role;
+update public.posts set visual_style = 'rift' where id = '20000000-0000-0000-0000-000000000003';
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.check((select visual_style from public.post_feed where id = '20000000-0000-0000-0000-000000000003') = 'rift',
+                     'rift visual style accepted');
+
 \echo ALL RLS TESTS PASSED
 rollback;

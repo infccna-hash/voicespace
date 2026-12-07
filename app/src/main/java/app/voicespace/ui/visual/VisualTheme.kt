@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.Color
 
 /** How a post looks while it plays. Keys must match the check constraint on posts.visual_style. */
 enum class VisualStyle(val key: String, val label: String) {
+    RIFT("rift", "Rift"),
     BARS("bars", "Bars"),
     CIRCLE_PULSE("circle_pulse", "Circle pulse"),
     ORB("orb", "Orb"),
@@ -31,7 +32,7 @@ enum class VisualPalette(
     val secondary: Color,
     val accent: Color,
 ) {
-    DEFAULT("default", "Violet", Color(0xFF140F2E), Color(0xFF2A1B5C), Color(0xFF7C5CFF), Color(0xFFB79CFF), Color(0xFFFF6BD6)),
+    DEFAULT("default", "Rift", Color(0xFF07060F), Color(0xFF1A1238), Color(0xFF8B6CFF), Color(0xFF4DEBFF), Color(0xFFFF4FD8)),
     SUNSET("sunset", "Sunset", Color(0xFF2B0F1E), Color(0xFF5C1F2E), Color(0xFFFF7A45), Color(0xFFFFC15E), Color(0xFFFF4D8D)),
     OCEAN("ocean", "Ocean", Color(0xFF041B2D), Color(0xFF07385A), Color(0xFF1FB6FF), Color(0xFF6EF2E1), Color(0xFF4D7CFF)),
     FOREST("forest", "Forest", Color(0xFF0A1F14), Color(0xFF123824), Color(0xFF4CD787), Color(0xFFC4F08A), Color(0xFF2EC4B6)),

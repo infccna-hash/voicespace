@@ -63,7 +63,7 @@ data class RecordUi(
     val renderProgress: Float = 0f,
     val envelope: VisualEnvelope? = null,      // of the processed clip, drives the live visual
     // Look
-    val style: VisualStyle = VisualStyle.AURORA,
+    val style: VisualStyle = VisualStyle.RIFT,
     val palette: VisualPalette = VisualPalette.DEFAULT,
     val error: String? = null,
     val published: Post? = null,

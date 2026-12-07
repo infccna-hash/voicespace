@@ -963,6 +963,17 @@ select p.id, p.community_id, p.author_id, p.title, p.audio_path, p.duration_ms, 
   left join public.profiles a on a.id = p.author_id
   left join public.post_stats s on s.post_id = p.id;
 
+-- ===== supabase/migrations/20261207000008_rift_style.sql
+-- The Rift redesign: a new "rift" visual style (the brand portal), now the default.
+
+alter table public.posts drop constraint posts_visual_style_check;
+alter table public.posts add constraint posts_visual_style_check check (visual_style in (
+  'rift','bars','circle_pulse','orb','particles','aurora','neon_wave','oscilloscope','minimal'));
+
+alter table public.comments drop constraint comments_visual_style_check;
+alter table public.comments add constraint comments_visual_style_check check (visual_style in (
+  'rift','bars','circle_pulse','orb','particles','aurora','neon_wave','oscilloscope','minimal'));
+
 -- ===== supabase/seed.sql
 -- Starter communities so onboarding's "pick 3+" has something to show on a fresh database.
 -- owner_id is null: these are house communities until staff assign moderators.

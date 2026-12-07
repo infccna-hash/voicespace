@@ -28,22 +28,27 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.voicespace.ui.common.PrimaryButton
+import app.voicespace.ui.common.RiftLogo
+import app.voicespace.ui.common.riftBackground
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.PI
 import kotlin.math.sin
 
 @Composable
 fun WelcomeScreen(onGetStarted: () -> Unit, onSignIn: () -> Unit) {
     Column(
-        Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 28.dp, vertical = 24.dp),
+        Modifier.fillMaxSize().riftBackground(androidx.compose.ui.geometry.Offset(0.5f, 0.35f))
+            .safeDrawingPadding().padding(horizontal = 28.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(Modifier.weight(1f))
-        WaveLogo(Modifier.fillMaxWidth().height(120.dp).semantics { contentDescription = "VoiceSpace logo" })
+        PulsingLogo(Modifier.size(220.dp))
         Spacer(Modifier.height(32.dp))
         Text("VoiceSpace", style = MaterialTheme.typography.displaySmall)
         Spacer(Modifier.height(12.dp))
         Text(
-            "Say it out loud. Share ideas by voice with communities that care about the same things.",
+            "Voices from another dimension. Share ideas out loud with communities that care about the same things.",
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -55,29 +60,11 @@ fun WelcomeScreen(onGetStarted: () -> Unit, onSignIn: () -> Unit) {
     }
 }
 
+/** The logo, breathing slowly, as if something on the other side is about to speak. */
 @Composable
-private fun WaveLogo(modifier: Modifier) {
-    val t by rememberInfiniteTransition(label = "wave").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(2400), RepeatMode.Restart), label = "phase",
+private fun PulsingLogo(modifier: Modifier) {
+    val t by rememberInfiniteTransition(label = "logo").animateFloat(
+        0.96f, 1.04f, infiniteRepeatable(tween(2600), RepeatMode.Reverse), label = "breath",
     )
-    val color = MaterialTheme.colorScheme.primary
-    Canvas(modifier) {
-        val bars = 13
-        val gap = 10.dp.toPx()
-        val barW = 10.dp.toPx()
-        val total = bars * barW + (bars - 1) * gap
-        val startX = (size.width - total) / 2
-        for (i in 0 until bars) {
-            val phase = (t * 2 * PI + i * 0.55).toFloat()
-            val envelope = sin(PI * (i + 0.5) / bars).toFloat()
-            val h = size.height * (0.18f + 0.82f * envelope * (0.55f + 0.45f * sin(phase)))
-            drawRoundRect(
-                color = color.copy(alpha = 0.55f + 0.45f * envelope),
-                topLeft = Offset(startX + i * (barW + gap), (size.height - h) / 2),
-                size = Size(barW, h),
-                cornerRadius = CornerRadius(barW / 2),
-            )
-        }
-    }
+    RiftLogo(modifier.graphicsLayer { scaleX = t; scaleY = t })
 }
-

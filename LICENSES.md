@@ -24,6 +24,18 @@ regenerate them byte-for-byte (fixed random seed).
 When adding a sound from elsewhere, it must be CC0 or licensed for commercial use. Add a row
 with its source URL, author and licence.
 
+## Fonts
+
+Bundled in `app/src/main/res/font/`, both under the SIL Open Font License 1.1 (free for
+commercial use; licence texts in `licenses/`):
+
+- **Unbounded** (headings): Copyright 2022 The Unbounded Project Authors.
+- **Inter** (body text): Copyright 2020 The Inter Project Authors.
+
+## Logo, app icon and community sigils
+
+Original artwork made for VoiceSpace (drawn in code and vector XML).
+
 ## Audio processing
 
 The voice clean-up and effects (`app/src/main/java/app/voicespace/audio/dsp/`) are written for

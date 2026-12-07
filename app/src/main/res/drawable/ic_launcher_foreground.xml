@@ -1,9 +1,29 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <!-- Five rounded bars: a simple voice waveform -->
-    <path android:fillColor="#FFFFFFFF" android:pathData="M33,46h6v16h-6z" />
-    <path android:fillColor="#FFFFFFFF" android:pathData="M43,38h6v32h-6z" />
-    <path android:fillColor="#FFFFFFFF" android:pathData="M53,30h6v48h-6z" />
-    <path android:fillColor="#FFFFFFFF" android:pathData="M63,40h6v28h-6z" />
-    <path android:fillColor="#FFFFFFFF" android:pathData="M73,48h6v12h-6z" />
+    <!-- The VoiceSpace mark (200-unit design box) scaled into the 66dp safe zone. -->
+    <group android:translateX="22" android:translateY="22" android:scaleX="0.32" android:scaleY="0.32">
+        <group android:rotation="-18" android:pivotX="100" android:pivotY="100">
+            <path android:strokeWidth="7" android:pathData="M30,100a70,28 0 1,0 140,0a70,28 0 1,0 -140,0">
+                <aapt:attr name="android:strokeColor">
+                    <gradient android:type="linear" android:startX="30" android:startY="72" android:endX="170" android:endY="128">
+                        <item android:offset="0" android:color="#FF4DEBFF" />
+                        <item android:offset="0.5" android:color="#FF8B6CFF" />
+                        <item android:offset="1" android:color="#FFFF4FD8" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+            <path android:strokeWidth="4" android:strokeAlpha="0.6" android:pathData="M54,100a46,17 0 1,0 92,0a46,17 0 1,0 -92,0">
+                <aapt:attr name="android:strokeColor">
+                    <gradient android:type="linear" android:startX="54" android:startY="83" android:endX="146" android:endY="117">
+                        <item android:offset="0" android:color="#FF4DEBFF" />
+                        <item android:offset="0.5" android:color="#FF8B6CFF" />
+                        <item android:offset="1" android:color="#FFFF4FD8" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+        </group>
+        <path android:strokeColor="#FFEDEBFF" android:strokeWidth="7" android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M30,102H64C69,102 69,90 74,90S79,116 84,116S89,76 94,76S99,128 104,128S109,70 114,70S119,120 124,120S129,96 134,96H170" />
+    </group>
 </vector>

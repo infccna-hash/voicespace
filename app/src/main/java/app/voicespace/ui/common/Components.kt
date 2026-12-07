@@ -71,9 +71,12 @@ fun Avatar(url: String?, name: String?, size: Dp, modifier: Modifier = Modifier,
     }
 }
 
+/** A community's picture if it has one, otherwise its drawn sigil. */
 @Composable
-fun CommunityIcon(url: String?, name: String, size: Dp, modifier: Modifier = Modifier) =
-    Avatar(url, name, size, modifier, RoundedCornerShape(size * 0.28f))
+fun CommunityIcon(url: String?, name: String, size: Dp, modifier: Modifier = Modifier) {
+    if (url.isNullOrBlank()) CommunitySigil(name, size, modifier)
+    else Avatar(url, name, size, modifier, androidx.compose.foundation.shape.CircleShape)
+}
 
 @Composable
 fun LoadingBox(modifier: Modifier = Modifier) {

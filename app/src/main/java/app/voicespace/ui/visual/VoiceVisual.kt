@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import app.voicespace.audio.VisualEnvelope
@@ -111,6 +112,7 @@ fun VoiceVisual(
 
         drawRect(Brush.verticalGradient(listOf(palette.backgroundTop, palette.backgroundBottom)))
         when (effective) {
+            VisualStyle.RIFT -> rift(lv, t, palette)
             VisualStyle.BARS -> bars(lv, t, palette)
             VisualStyle.CIRCLE_PULSE -> circlePulse(lv, t, palette)
             VisualStyle.ORB -> orb(lv, t, palette)
@@ -121,6 +123,48 @@ fun VoiceVisual(
             VisualStyle.MINIMAL -> Unit
         }
     }
+}
+
+/**
+ * The brand portal: tilted rings that open with the bass and glow with the voice, and a wave that
+ * comes through the middle, flat at the edges and alive in the rift.
+ */
+private fun DrawScope.rift(lv: VisualEnvelope.Levels, t: Float, p: VisualPalette) {
+    val c = center
+    val unit = min(size.width, size.height)
+    val open = 1f + 0.18f * lv.low + 0.08f * lv.level
+    drawCircle(
+        Brush.radialGradient(listOf(p.primary.copy(alpha = 0.25f + 0.45f * lv.level), Color.Transparent), c, unit * 0.55f * open),
+        unit * 0.55f * open, c,
+    )
+    val colours = listOf(p.secondary, p.primary, p.accent)
+    rotate(-14f, pivot = c) {
+        for (i in 0 until 5) {
+            // Rings drift outwards slowly, so the portal seems to pull you in.
+            val phase = ((t * 0.08f + i / 5f) % 1f)
+            val rx = unit * (0.12f + 0.38f * phase) * open
+            val ry = rx * 0.36f
+            drawOval(
+                brush = Brush.linearGradient(colours, Offset(c.x - rx, c.y - ry), Offset(c.x + rx, c.y + ry)),
+                topLeft = Offset(c.x - rx, c.y - ry),
+                size = Size(rx * 2, ry * 2),
+                alpha = (1f - phase) * (0.35f + 0.65f * lv.level),
+                style = Stroke(width = 2f + 5f * (1f - phase) * (0.4f + lv.mid)),
+            )
+        }
+    }
+    val path = Path()
+    val steps = 140
+    for (s in 0..steps) {
+        val u = s / steps.toFloat()
+        // Envelope: zero at the edges, strongest inside the rift.
+        val inside = kotlin.math.exp(-((u - 0.5f) * (u - 0.5f)) / 0.018f)
+        val v = sin(u * 38f + t * 6f) * (0.6f * lv.mid + 0.4f * lv.level) + 0.35f * lv.high * sin(u * 91f - t * 11f)
+        val y = c.y + unit * 0.22f * inside * v
+        if (s == 0) path.moveTo(size.width * u, y) else path.lineTo(size.width * u, y)
+    }
+    drawPath(path, p.secondary.copy(alpha = 0.25f), style = Stroke(width = 10f, cap = StrokeCap.Round))
+    drawPath(path, Color(0xFFEDEBFF), style = Stroke(width = 3.5f, cap = StrokeCap.Round))
 }
 
 // ── Canvas styles (all Android versions; also the fallback for the shader styles) ──────────
