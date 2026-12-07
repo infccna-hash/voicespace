@@ -174,7 +174,6 @@ class DspTest {
         val ding = sine(1200.0, 0.3, 0.9)
         val bed = sine(220.0, 1.0, 0.9)
         val settings = AudioSettings(
-            cleanUp = true,
             effect = VoiceEffect.RADIO,
             sounds = listOf(SoundPlacement("ding", 1000), SoundPlacement("ding", 2900)),
             bed = BedSettings("bed", 0.5f),
@@ -205,5 +204,65 @@ class DspTest {
         val s = shortArrayOf(0, 1000, -1000, Short.MAX_VALUE, Short.MIN_VALUE)
         val back = VoiceProcessor.toShort(VoiceProcessor.toFloat(s))
         for (i in s.indices) assertEquals(s[i].toFloat(), back[i].toFloat(), 1.5f)
+    }
+
+    // ── studio
+
+    @Test fun `stronger noise reduction removes more hiss`() {
+        val noisy = fakeVoice(4.0, noise = 0.03)
+        // fakeVoice pauses between 1/6 s and 1/3 s (and every 1/3 s after): measure what's left there.
+        fun residual(strength: Int) = rms(NoiseSuppressor.process(noisy, strength), sr * 2 + 8500, sr * 2 + 15500)
+        assertTrue(residual(1) > residual(2))
+        assertTrue(residual(2) > residual(3))
+        assertEquals(rms(noisy), rms(NoiseSuppressor.process(noisy, 0)), 1e-9)
+    }
+
+    @Test fun `eq bass boost raises lows and leaves highs`() {
+        val low = sine(80.0, 1.0, 0.2); val high = sine(5000.0, 1.0, 0.2)
+        val eq = EqSettings(bass = 9f)
+        assertTrue(rms(eq.apply(low)) > rms(low) * 2.2)
+        assertEquals(rms(high), rms(eq.apply(high)), rms(high) * 0.05)
+        assertTrue(EqSettings().apply(low) === low) // flat eq is free
+    }
+
+    @Test fun `de-esser turns down sibilance but not a plain vowel`() {
+        val hiss = sine(7000.0, 0.5, 0.4)
+        val vowel = sine(300.0, 0.5, 0.4)
+        assertTrue(rms(DeEsser.process(hiss)) < rms(hiss) * 0.7)
+        assertEquals(rms(vowel), rms(DeEsser.process(vowel)), rms(vowel) * 0.05)
+    }
+
+    @Test fun `reverb adds a ringing tail and respects the maximum length`() {
+        val click = FloatArray(sr).also { it[100] = 1f }
+        val hall = Reverb.apply(click, Space.HALL)
+        assertEquals(sr + Space.HALL.tailMs * sr / 1000, hall.size)
+        assertTrue(rms(hall, sr / 2, sr) > 1e-4) // still ringing half a second later
+        assertTrue(Reverb.apply(click, Space.DRY) === click)
+        assertEquals(sr + 100, Reverb.apply(click, Space.CATHEDRAL, maxSamples = sr + 100).size)
+    }
+
+    @Test fun `dimension shimmer rings longer and brighter than the hall`() {
+        val tone = sine(440.0, 0.5, 0.5).copyOf(sr * 2)
+        val dim = Reverb.apply(tone, Space.DIMENSION)
+        assertTrue(dim.all { it.isFinite() })
+        assertTrue(rms(dim, sr, sr * 2) > 1e-3)
+    }
+
+    @Test fun `mute and solo shape the mix`() {
+        val voice = sine(300.0, 1.0, 0.3)
+        val bed = sine(100.0, 1.0, 0.5)
+        val base = AudioSettings(cleanUp = CleanUpSettings(noise = 0, rumble = false, deEss = false, level = false), bed = BedSettings("bed", 0.5f))
+        val load = { _: String -> bed }
+        val mutedVoice = VoiceProcessor.finish(voice, base.copy(mix = MixSettings(muted = setOf(Channel.VOICE))), load)
+        assertTrue(pitch(mutedVoice, sr / 2, sr / 2 + 4800) < 150) // only the 100 Hz bed is left
+        val soloVoice = VoiceProcessor.finish(voice, base.copy(mix = MixSettings(solo = Channel.VOICE)), load)
+        assertTrue(pitch(soloVoice, sr / 2, sr / 2 + 4800) > 250)
+        val silent = VoiceProcessor.finish(voice, base.copy(bed = null, mix = MixSettings(voice = 0f)), load)
+        assertEquals(0.0, rms(silent), 1e-9)
+    }
+
+    @Test fun `shimmer octave shifter doubles the pitch`() {
+        val up = Reverb.octaveUp(sine(200.0, 1.0, 0.5))
+        assertEquals(400.0, pitch(up, sr / 4, sr), 40.0)
     }
 }

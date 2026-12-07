@@ -6,22 +6,48 @@ data class SoundPlacement(val soundKey: String, val atMs: Long, val gain: Float 
 /** A background bed laid under the whole clip. */
 data class BedSettings(val soundKey: String, val volume: Float = 0.25f)
 
-/** Everything the person chose in the recorder for how their voice sounds. */
+/** The clean-up controls. Noise: 0 off, 1 light, 2 medium, 3 strong. */
+data class CleanUpSettings(
+    val noise: Int = 2,
+    val rumble: Boolean = true,
+    val deEss: Boolean = true,
+    val level: Boolean = true,
+)
+
+enum class Channel(val label: String) { VOICE("Voice"), BACKGROUND("Background"), EFFECTS("Effects") }
+
+/** The mixing table. Background level lives in [BedSettings.volume]. */
+data class MixSettings(
+    val voice: Float = 1f,
+    val effects: Float = 1f,
+    val muted: Set<Channel> = emptySet(),
+    val solo: Channel? = null,
+) {
+    fun audible(c: Channel) = if (solo != null) c == solo else c !in muted
+}
+
+/** Everything the person chose in the studio for how their post sounds. */
 data class AudioSettings(
-    val cleanUp: Boolean = true,
+    val cleanUp: CleanUpSettings = CleanUpSettings(),
     val effect: VoiceEffect = VoiceEffect.NONE,
+    val eq: EqSettings = EqSettings(),
+    val space: Space = Space.DRY,
     val sounds: List<SoundPlacement> = emptyList(),
     val bed: BedSettings? = null,
+    val mix: MixSettings = MixSettings(),
 )
 
 /**
- * The whole on-device chain, on float samples in -1..1 at 48 kHz:
- *   clean-up (high-pass 80 Hz + noise reduction) → voice effect → loudness to -16 LUFS
- *   → sound effects and background bed mixed in → peak limiter at -1 dBFS.
+ * The whole on-device chain, on float samples in -1..1 at 48 kHz, in three cacheable stages:
+ *   1 clean-up:  rumble filter (80 Hz, 24 dB/oct) → noise reduction
+ *   2 shape:     voice effect → tone (EQ) → de-esser → space (reverb)
+ *   3 finish:    loudness to -16 LUFS → mixing table (voice, background, effects) → limiter
  * [loadSound] returns a sound's samples (48 kHz mono) by key.
  */
 object VoiceProcessor {
     const val SR = 48_000
+    /** Posts are at most 2 minutes, echo tails included. */
+    const val MAX_SAMPLES = 120 * SR
 
     fun process(
         voice: FloatArray,
@@ -30,33 +56,51 @@ object VoiceProcessor {
         onProgress: (Float) -> Unit = {},
     ): FloatArray {
         onProgress(0.05f)
-        val cleaned = if (settings.cleanUp) cleanUp(voice) else voice
+        val cleaned = cleanUp(voice, settings.cleanUp)
         onProgress(0.4f)
-        val voiced = VoiceEffects.apply(cleaned, settings.effect)
+        val shaped = shape(cleaned, settings)
         onProgress(0.75f)
-        val out = finish(voiced, settings, loadSound)
+        val out = finish(shaped, settings, loadSound)
         onProgress(1f)
         return out
     }
 
-    /** Stage 1, the slow one (cache it): 80 Hz high-pass (24 dB/oct) and noise reduction. */
-    fun cleanUp(voice: FloatArray): FloatArray {
+    /** Stage 1, the slow one (cache it). */
+    fun cleanUp(voice: FloatArray, c: CleanUpSettings): FloatArray {
         val x = voice.copyOf()
-        Biquad.highPass(80.0, SR).processInPlace(x)
-        Biquad.highPass(80.0, SR).processInPlace(x)
-        return NoiseSuppressor.process(x)
+        if (c.rumble) {
+            Biquad.highPass(80.0, SR).processInPlace(x)
+            Biquad.highPass(80.0, SR).processInPlace(x)
+        }
+        return NoiseSuppressor.process(x, c.noise)
     }
 
-    /** Stage 3: loudness (with clean-up on), sounds and bed, then the limiter. */
-    fun finish(voiced: FloatArray, settings: AudioSettings, loadSound: (String) -> FloatArray?): FloatArray {
-        val levelled = if (settings.cleanUp) Loudness.normalise(voiced) else voiced
+    /** Stage 2: character ([colour]) then [space]. Split so each can be cached on its own. */
+    fun shape(cleaned: FloatArray, s: AudioSettings): FloatArray = space(colour(cleaned, s), s.space)
+
+    fun colour(cleaned: FloatArray, s: AudioSettings): FloatArray {
+        var x = VoiceEffects.apply(cleaned, s.effect)
+        x = s.eq.apply(x)
+        if (s.cleanUp.deEss) x = DeEsser.process(x)
+        return x
+    }
+
+    fun space(x: FloatArray, space: Space): FloatArray = Reverb.apply(x, space, MAX_SAMPLES)
+
+    /** Stage 3: loudness, the mixing table, then the limiter. */
+    fun finish(shaped: FloatArray, settings: AudioSettings, loadSound: (String) -> FloatArray?): FloatArray {
+        val levelled = if (settings.cleanUp.level) Loudness.normalise(shaped) else shaped.copyOf()
+        val m = settings.mix
+        val voiceGain = if (m.audible(Channel.VOICE)) m.voice else 0f
+        for (i in levelled.indices) levelled[i] *= voiceGain
         return Loudness.limit(mix(levelled, settings, loadSound))
     }
 
     /** Adds placed sounds and the looped bed (with short fades) on top of [voice]. */
     fun mix(voice: FloatArray, settings: AudioSettings, loadSound: (String) -> FloatArray?): FloatArray {
         val out = voice.copyOf()
-        settings.bed?.let { bed ->
+        val m = settings.mix
+        settings.bed?.takeIf { m.audible(Channel.BACKGROUND) }?.let { bed ->
             val loop = loadSound(bed.soundKey)
             if (loop != null && loop.isNotEmpty()) {
                 val fade = SR / 2
@@ -66,13 +110,14 @@ object VoiceProcessor {
                 }
             }
         }
-        for (s in settings.sounds) {
+        val fx = if (m.audible(Channel.EFFECTS)) m.effects else 0f
+        if (fx > 0f) for (s in settings.sounds) {
             val sound = loadSound(s.soundKey) ?: continue
             val start = (s.atMs * SR / 1000).toInt().coerceIn(0, out.size)
             for (j in sound.indices) {
                 val i = start + j
                 if (i >= out.size) break
-                out[i] += sound[j] * s.gain
+                out[i] += sound[j] * s.gain * fx
             }
         }
         return out

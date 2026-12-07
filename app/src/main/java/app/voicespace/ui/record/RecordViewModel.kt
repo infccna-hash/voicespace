@@ -14,7 +14,9 @@ import app.voicespace.audio.dsp.AudioSettings
 import app.voicespace.audio.dsp.BedSettings
 import app.voicespace.audio.dsp.SoundPlacement
 import app.voicespace.audio.dsp.VoiceEffect
-import app.voicespace.audio.dsp.VoiceEffects
+import app.voicespace.audio.dsp.Channel
+import app.voicespace.audio.dsp.EqSettings
+import app.voicespace.audio.dsp.Space
 import app.voicespace.audio.dsp.VoiceProcessor
 import app.voicespace.core.safeCall
 import app.voicespace.core.userMessage
@@ -41,6 +43,9 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 import javax.inject.Inject
+
+/** Faders go a little above unity (about +3.5 dB). */
+const val MAX_FADER = 1.5f
 
 enum class RecordPhase { READY, RECORDING, REVIEW, PUBLISHING }
 
@@ -94,9 +99,12 @@ class RecordViewModel @Inject constructor(
     // Processing caches, keyed by what they depend on, so changing one setting only redoes
     // the stages after it. Clean-up is the slow stage and rarely changes.
     private data class Trim(val start: Long, val end: Long)
-    private data class VoicedKey(val trim: Trim, val cleanUp: Boolean, val effect: VoiceEffect)
-    @Volatile private var cleanedCache: Pair<Trim, FloatArray>? = null
-    @Volatile private var voicedCache: Pair<VoicedKey, FloatArray>? = null
+    private data class CleanKey(val trim: Trim, val rumble: Boolean, val noise: Int)
+    private data class ColourKey(val clean: CleanKey, val effect: VoiceEffect, val eq: EqSettings, val deEss: Boolean)
+    private data class ShapeKey(val colour: ColourKey, val space: Space)
+    @Volatile private var cleanedCache: Pair<CleanKey, FloatArray>? = null
+    @Volatile private var colouredCache: Pair<ColourKey, FloatArray>? = null
+    @Volatile private var shapedCache: Pair<ShapeKey, FloatArray>? = null
     private var rendered: Deferred<FloatArray>? = null
     private var renderJob: Job? = null
 
@@ -166,8 +174,25 @@ class RecordViewModel @Inject constructor(
 
     // ── sound settings
 
-    fun setCleanUp(on: Boolean) = updateAudio { it.copy(cleanUp = on) }
     fun setEffect(effect: VoiceEffect) = updateAudio { it.copy(effect = effect) }
+
+    // Clean-up
+    fun setNoise(level: Int) = updateAudio { it.copy(cleanUp = it.cleanUp.copy(noise = level.coerceIn(0, 3))) }
+    fun setRumble(on: Boolean) = updateAudio { it.copy(cleanUp = it.cleanUp.copy(rumble = on)) }
+    fun setDeEss(on: Boolean) = updateAudio { it.copy(cleanUp = it.cleanUp.copy(deEss = on)) }
+    fun setLevel(on: Boolean) = updateAudio { it.copy(cleanUp = it.cleanUp.copy(level = on)) }
+
+    // Filters and space
+    fun setEq(eq: EqSettings) = updateAudio(debounceMs = 300) { it.copy(eq = eq) }
+    fun setSpace(space: Space) = updateAudio { it.copy(space = space) }
+
+    // Mixing table
+    fun setVoiceLevel(v: Float) = updateAudio(debounceMs = 250) { it.copy(mix = it.mix.copy(voice = v.coerceIn(0f, MAX_FADER))) }
+    fun setEffectsLevel(v: Float) = updateAudio(debounceMs = 250) { it.copy(mix = it.mix.copy(effects = v.coerceIn(0f, MAX_FADER))) }
+    fun toggleMute(c: Channel) = updateAudio { a ->
+        a.copy(mix = a.mix.copy(muted = if (c in a.mix.muted) a.mix.muted - c else a.mix.muted + c))
+    }
+    fun toggleSolo(c: Channel) = updateAudio { a -> a.copy(mix = a.mix.copy(solo = if (a.mix.solo == c) null else c)) }
 
     /** Drops [sound] at the current preview position (or the start), so you can place it while listening. */
     fun addSound(sound: Sound) {
@@ -181,12 +206,14 @@ class RecordViewModel @Inject constructor(
         a.copy(bed = sound?.let { BedSettings(it.key, a.bed?.volume ?: 0.25f) })
     }
 
-    fun setBedVolume(volume: Float) = updateAudio { a -> a.copy(bed = a.bed?.copy(volume = volume.coerceIn(0f, 1f))) }
+    fun setBedVolume(volume: Float) = updateAudio(debounceMs = 250) { a ->
+        a.copy(bed = a.bed?.copy(volume = volume.coerceIn(0f, MAX_FADER)))
+    }
 
-    private fun updateAudio(change: (AudioSettings) -> AudioSettings) {
+    private fun updateAudio(debounceMs: Long = 150, change: (AudioSettings) -> AudioSettings) {
         stopPreview()
         _ui.update { it.copy(audio = change(it.audio)) }
-        render(debounceMs = 150)
+        render(debounceMs)
     }
 
     // ── look
@@ -198,7 +225,7 @@ class RecordViewModel @Inject constructor(
 
     private fun clearCaches() {
         renderJob?.cancel(); rendered?.cancel(); rendered = null
-        cleanedCache = null; voicedCache = null
+        cleanedCache = null; colouredCache = null; shapedCache = null
     }
 
     /** Re-processes the trimmed clip with the current settings in the background. */
@@ -213,18 +240,23 @@ class RecordViewModel @Inject constructor(
         val deferred = viewModelScope.async(Dispatchers.Default) {
             delay(debounceMs)
             val raw = VoiceProcessor.toFloat(AudioMath.trim(pcm, trim.start, trim.end))
-            val clean = if (!settings.cleanUp) raw else {
-                cleanedCache?.takeIf { it.first == trim }?.second
-                    ?: VoiceProcessor.cleanUp(raw).also { cleanedCache = trim to it }
-            }
+            val c = settings.cleanUp
+            val cKey = CleanKey(trim, c.rumble, c.noise)
+            val clean = cleanedCache?.takeIf { it.first == cKey }?.second
+                ?: VoiceProcessor.cleanUp(raw, c).also { cleanedCache = cKey to it }
             ensureActive()
             _ui.update { it.copy(renderProgress = 0.4f) }
-            val vKey = VoicedKey(trim, settings.cleanUp, settings.effect)
-            val voice = voicedCache?.takeIf { it.first == vKey }?.second
-                ?: VoiceEffects.apply(clean, settings.effect).also { voicedCache = vKey to it }
+            val colKey = ColourKey(cKey, settings.effect, settings.eq, c.deEss)
+            val coloured = colouredCache?.takeIf { it.first == colKey }?.second
+                ?: VoiceProcessor.colour(clean, settings).also { colouredCache = colKey to it }
+            ensureActive()
+            _ui.update { it.copy(renderProgress = 0.6f) }
+            val sKey = ShapeKey(colKey, settings.space)
+            val shaped = shapedCache?.takeIf { it.first == sKey }?.second
+                ?: VoiceProcessor.space(coloured, settings.space).also { shapedCache = sKey to it }
             ensureActive()
             _ui.update { it.copy(renderProgress = 0.8f) }
-            VoiceProcessor.finish(voice, settings, sounds::load)
+            VoiceProcessor.finish(shaped, settings, sounds::load)
         }
         rendered = deferred
         renderJob = viewModelScope.launch {
@@ -242,6 +274,19 @@ class RecordViewModel @Inject constructor(
     }
 
     private suspend fun processed(): FloatArray = (rendered ?: error("Nothing recorded")).await()
+
+    /**
+     * What gets published: the preview mix, except that Solo is only a listening aid, so with
+     * Solo on the full mix (minus muted channels) is rebuilt from the cached shaped voice.
+     */
+    private suspend fun publishable(settings: AudioSettings): FloatArray {
+        val preview = processed()
+        if (settings.mix.solo == null) return preview
+        val shaped = shapedCache?.second ?: return preview
+        return withContext(Dispatchers.Default) {
+            VoiceProcessor.finish(shaped, settings.copy(mix = settings.mix.copy(solo = null)), sounds::load)
+        }
+    }
 
     // ── preview
 
@@ -283,10 +328,11 @@ class RecordViewModel @Inject constructor(
         viewModelScope.launch {
             val file = File(context.cacheDir, "upload-${UUID.randomUUID()}.m4a")
             safeCall {
-                val out = processed()
+                val out = publishable(s.audio)
                 val part = VoiceProcessor.toShort(out)
                 val (waveform, envelope) = withContext(Dispatchers.Default) {
-                    AudioMath.waveform(part) to (_ui.value.envelope ?: AudioMath.visualEnvelope(out))
+                    val env = if (s.audio.mix.solo == null) _ui.value.envelope else null
+                    AudioMath.waveform(part) to (env ?: AudioMath.visualEnvelope(out))
                 }
                 AacEncoder.encode(part, file)
                 val bytes = withContext(Dispatchers.IO) { file.readBytes() }

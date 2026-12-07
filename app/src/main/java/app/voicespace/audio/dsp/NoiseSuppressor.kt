@@ -10,11 +10,13 @@ import kotlin.math.sqrt
  */
 object NoiseSuppressor {
     private const val SIZE = 1024
-    private const val FLOOR = 0.12          // about -18 dB: reduce noise, don't remove all air
-    private const val OVER_SUBTRACT = 1.6
+    /** Strength 1..3 → (how far noise may be pushed down, how hard to subtract). */
+    private val LEVELS = mapOf(1 to (0.3 to 1.2), 2 to (0.12 to 1.6), 3 to (0.05 to 2.2))
 
-    fun process(x: FloatArray): FloatArray {
-        if (x.size < SIZE * 4) return x.copyOf()
+    /** [strength]: 0 off, 1 light, 2 medium (default), 3 strong. */
+    fun process(x: FloatArray, strength: Int = 2): FloatArray {
+        if (strength <= 0 || x.size < SIZE * 4) return x.copyOf()
+        val (FLOOR, OVER_SUBTRACT) = LEVELS.getValue(strength.coerceIn(1, 3))
         val stft = Stft(SIZE, SIZE / 2)
         val bins = SIZE / 2 + 1
 

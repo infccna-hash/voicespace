@@ -64,6 +64,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -237,6 +238,8 @@ private fun RecorderPanel(ui: RecordUi, onStart: () -> Unit, onStop: () -> Unit)
 @Composable
 private fun ReviewPanel(ui: RecordUi, vm: RecordViewModel) {
     val busy = ui.phase == RecordPhase.PUBLISHING
+    var studioOpen by rememberSaveable { mutableStateOf(false) }
+    if (studioOpen) StudioScreen(ui, vm, onClose = { studioOpen = false })
     val clip = ui.clipMs.coerceAtLeast(1)
     val previewing = ui.previewPositionMs != null
     Column(Modifier.fillMaxWidth()) {
@@ -332,70 +335,10 @@ private fun ReviewPanel(ui: RecordUi, vm: RecordViewModel) {
             }
         }
 
-        // ── Sound
+        // ── Sound: everything lives in the studio
         Spacer(Modifier.height(20.dp))
         SectionTitle("Sound")
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.weight(1f)) {
-                Text("Clean up", style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    "Removes background noise and rumble, and evens out the volume.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Switch(checked = ui.audio.cleanUp, onCheckedChange = vm::setCleanUp, enabled = !busy)
-        }
-        Spacer(Modifier.height(8.dp))
-        Text("Voice effect", style = MaterialTheme.typography.bodyLarge)
-        ChipRow(VoiceEffect.entries, selected = ui.audio.effect, label = { it.label }, onSelect = vm::setEffect, enabled = !busy)
-        if (ui.audio.effect == VoiceEffect.ANONYMOUS) {
-            Text(
-                "Anonymous makes your voice harder to recognise, but it can't guarantee nobody will know it's you. " +
-                    "What you say can still identify you.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.tertiary,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        }
-
-        // ── Sound effects
-        Spacer(Modifier.height(16.dp))
-        Text("Sound effects", style = MaterialTheme.typography.bodyLarge)
-        Text(
-            if (previewing) "Tap one to drop it in right now." else "Tap one to add it at the start, or tap while previewing to place it.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
-            Sound.effects.forEach { snd ->
-                AssistChip(onClick = { vm.addSound(snd) }, label = { Text("${snd.emoji} ${snd.label}") }, enabled = !busy)
-            }
-        }
-        ui.audio.sounds.forEachIndexed { i, placed ->
-            val snd = Sound.from(placed.soundKey) ?: return@forEachIndexed
-            InputChip(
-                selected = false,
-                onClick = { vm.removeSound(i) },
-                label = { Text("${snd.emoji} ${snd.label} at ${Formatters.duration(placed.atMs)}") },
-                trailingIcon = { Icon(Icons.Filled.Close, "Remove ${snd.label}", Modifier.size(18.dp)) },
-                enabled = !busy,
-            )
-        }
-
-        // ── Background
-        Spacer(Modifier.height(12.dp))
-        Text("Background", style = MaterialTheme.typography.bodyLarge)
-        val bed = ui.audio.bed?.let { Sound.from(it.soundKey) }
-        ChipRow(listOf<Sound?>(null) + Sound.beds, selected = bed, label = { it?.let { b -> "${b.emoji} ${b.label}" } ?: "None" },
-            onSelect = vm::setBed, enabled = !busy)
-        ui.audio.bed?.let { b ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Volume", style = MaterialTheme.typography.bodySmall)
-                Slider(value = b.volume, onValueChange = vm::setBedVolume, valueRange = 0f..0.6f, enabled = !busy,
-                    modifier = Modifier.weight(1f).padding(start = 12.dp))
-            }
-        }
+        StudioCard(ui, enabled = !busy, onOpen = { studioOpen = true })
 
         Spacer(Modifier.height(20.dp))
         PrimaryButton("Publish", vm::publish, enabled = ui.canPublish && !ui.rendering, loading = busy)
@@ -410,12 +353,12 @@ private fun ReviewPanel(ui: RecordUi, vm: RecordViewModel) {
 }
 
 @Composable
-private fun SectionTitle(text: String) {
+internal fun SectionTitle(text: String) {
     Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
 }
 
 @Composable
-private fun <T> ChipRow(items: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, enabled: Boolean) {
+internal fun <T> ChipRow(items: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, enabled: Boolean) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
         items.forEach { item ->
             FilterChip(selected = item == selected, onClick = { onSelect(item) }, label = { Text(label(item)) }, enabled = enabled)

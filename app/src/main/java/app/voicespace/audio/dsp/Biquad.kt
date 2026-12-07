@@ -55,6 +55,15 @@ class Biquad private constructor(
             )
         }
 
+        fun lowShelf(fc: Double, sr: Int, gainDb: Double, q: Double = 0.7071): Biquad {
+            val a = 10.0.pow(gainDb / 40); val w = 2 * PI * fc / sr; val c = cos(w); val s = sin(w)
+            val alpha = s / (2 * q); val sa = 2 * sqrt(a) * alpha
+            return make(
+                a * ((a + 1) - (a - 1) * c + sa), 2 * a * ((a - 1) - (a + 1) * c), a * ((a + 1) - (a - 1) * c - sa),
+                (a + 1) + (a - 1) * c + sa, -2 * ((a - 1) + (a + 1) * c), (a + 1) + (a - 1) * c - sa,
+            )
+        }
+
         /** The two K-weighting stages of ITU-R BS.1770 at 48 kHz (coefficients from the standard). */
         fun kWeighting48k(): List<Biquad> = listOf(
             Biquad(1.53512485958697, -2.69169618940638, 1.19839281085285, -1.69065929318241, 0.73248077421585),
