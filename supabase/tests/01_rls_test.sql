@@ -1,0 +1,185 @@
+-- Behavioural RLS tests. Run as supabase_admin after the migrations; everything is rolled back.
+--   psql -v ON_ERROR_STOP=1 -f supabase/tests/01_rls_test.sql
+\set QUIET on
+begin;
+
+create function pg_temp.as_user(uid uuid) returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
+  perform set_config('request.jwt.claim.sub', uid::text, true);  -- older auth.uid() reads this
+  execute 'set local role authenticated';
+end $$;
+
+create function pg_temp.as_admin() returns void language plpgsql as $$
+begin execute 'reset role'; end $$;
+
+-- Assert a statement fails.
+create function pg_temp.must_fail(stmt text, label text) returns void language plpgsql as $$
+begin
+  begin
+    execute stmt;
+  exception when others then
+    raise notice 'PASS  % (%)', label, sqlerrm;
+    return;
+  end;
+  raise exception 'FAIL  % : statement succeeded', label;
+end $$;
+
+create function pg_temp.check(ok boolean, label text) returns void language plpgsql as $$
+begin
+  if ok then raise notice 'PASS  %', label; else raise exception 'FAIL  %', label; end if;
+end $$;
+
+insert into auth.users (id, email) values
+  ('00000000-0000-0000-0000-00000000000a', 'a@test'),
+  ('00000000-0000-0000-0000-00000000000b', 'b@test'),
+  ('00000000-0000-0000-0000-00000000000c', 'c@test');
+
+select pg_temp.check((select count(*) = 3 from public.profiles
+                      where id::text like '00000000-0000-0000-0000-00000000000%'), 'profile row auto-created');
+
+-- ── age gate
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select pg_temp.must_fail($$select public.confirm_age((current_date - interval '10 years')::date)$$, 'under-13 rejected');
+select pg_temp.check(not (select birth_year_verified from public.profiles where id = auth.uid()), 'flag unchanged after rejection');
+select public.confirm_age('1995-04-01');
+select pg_temp.check((select birth_year_verified from public.profiles where id = auth.uid()), 'adult verified');
+select pg_temp.must_fail($$update public.profiles set birth_year_verified = true where id = '00000000-0000-0000-0000-00000000000b'$$,
+                         'cannot set age flag directly');
+
+-- ── handles
+select pg_temp.must_fail($$update public.profiles set handle = 'Bad Handle!' where id = auth.uid()$$, 'invalid handle rejected');
+update public.profiles set handle = 'alice' where id = auth.uid();
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select pg_temp.must_fail($$update public.profiles set handle = 'ALICE' where id = auth.uid()$$, 'case-insensitive unique handle');
+update public.profiles set handle = 'bob' where id = auth.uid();
+update public.profiles set handle = 'mallory' where id = '00000000-0000-0000-0000-00000000000a';
+select pg_temp.check((select handle::text from public.profiles where id = '00000000-0000-0000-0000-00000000000a') = 'alice',
+                     'cannot edit someone else''s profile');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+update public.profiles set handle = 'carol' where id = auth.uid();
+
+-- ── communities
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+insert into public.communities (id, name, category, owner_id)
+values ('10000000-0000-0000-0000-000000000001', 'Test Club', 'tech', auth.uid());
+select pg_temp.check((select role from public.community_members
+                      where community_id = '10000000-0000-0000-0000-000000000001' and user_id = auth.uid()) = 'owner',
+                     'creator becomes owner');
+select pg_temp.must_fail($$insert into public.communities (name, category, owner_id)
+                           values ('Spoof', 'tech', '00000000-0000-0000-0000-00000000000b')$$, 'cannot create community owned by someone else');
+delete from public.community_members
+ where community_id = '10000000-0000-0000-0000-000000000001' and user_id = auth.uid();
+select pg_temp.check(exists (select 1 from public.community_members
+                             where community_id = '10000000-0000-0000-0000-000000000001' and role = 'owner'),
+                     'owner cannot leave');
+
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select pg_temp.must_fail($$insert into public.community_members (community_id, user_id, role)
+                           values ('10000000-0000-0000-0000-000000000001', auth.uid(), 'moderator')$$, 'cannot self-promote on join');
+insert into public.community_members (community_id, user_id) values ('10000000-0000-0000-0000-000000000001', auth.uid());
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+insert into public.community_members (community_id, user_id) values ('10000000-0000-0000-0000-000000000001', auth.uid());
+select pg_temp.check((select member_count from public.communities where id = '10000000-0000-0000-0000-000000000001') = 3,
+                     'member_count tracks joins');
+select pg_temp.must_fail($$select public.set_member_banned('10000000-0000-0000-0000-000000000001',
+                           '00000000-0000-0000-0000-00000000000b', true)$$, 'plain member cannot ban');
+select pg_temp.must_fail($$update public.community_members set role = 'owner' where user_id = auth.uid()$$, 'cannot edit own role');
+
+-- owner bans B
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select public.set_member_banned('10000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000b', true);
+select pg_temp.check((select member_count from public.communities where id = '10000000-0000-0000-0000-000000000001') = 2,
+                     'ban drops member_count');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+delete from public.community_members where community_id = '10000000-0000-0000-0000-000000000001' and user_id = auth.uid();
+select pg_temp.as_admin();
+select pg_temp.check((select banned from public.community_members
+                      where community_id = '10000000-0000-0000-0000-000000000001' and user_id = '00000000-0000-0000-0000-00000000000b'),
+                     'banned user cannot delete ban by leaving');
+
+-- ── posts
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select pg_temp.must_fail($$insert into public.posts (community_id, author_id, audio_path, duration_ms)
+                           values ('10000000-0000-0000-0000-000000000001', auth.uid(), auth.uid() || '/x.m4a', 5000)$$,
+                         'banned user cannot post');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select pg_temp.must_fail($$insert into public.posts (community_id, author_id, audio_path, duration_ms, moderation_status)
+                           values ('10000000-0000-0000-0000-000000000001', auth.uid(), auth.uid() || '/x.m4a', 5000, 'ok')$$,
+                         'cannot self-approve post');
+select pg_temp.must_fail($$insert into public.posts (community_id, author_id, audio_path, duration_ms)
+                           values ('10000000-0000-0000-0000-000000000001', auth.uid(), '00000000-0000-0000-0000-00000000000c/x.m4a', 5000)$$,
+                         'cannot reference audio in another user''s folder');
+insert into public.posts (id, community_id, author_id, audio_path, duration_ms)
+values ('20000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', auth.uid(),
+        '00000000-0000-0000-0000-00000000000a/p1.m4a', 5000);
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.check(not exists (select 1 from public.posts where id = '20000000-0000-0000-0000-000000000001'),
+                     'pending post hidden from others');
+select pg_temp.as_admin();
+update public.posts set moderation_status = 'ok' where id = '20000000-0000-0000-0000-000000000001';
+insert into storage.objects (bucket_id, name) values ('post-audio', '00000000-0000-0000-0000-00000000000a/p1.m4a');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.check(exists (select 1 from public.posts where id = '20000000-0000-0000-0000-000000000001'),
+                     'approved post visible');
+select pg_temp.check(exists (select 1 from storage.objects where name = '00000000-0000-0000-0000-00000000000a/p1.m4a'),
+                     'audio of visible post readable');
+insert into public.reactions (post_id, user_id, type) values ('20000000-0000-0000-0000-000000000001', auth.uid(), 'fire');
+select pg_temp.check((select reactions from public.post_stats where post_id = '20000000-0000-0000-0000-000000000001') = 1,
+                     'reaction counted');
+select pg_temp.must_fail($$insert into public.reactions (post_id, user_id, type)
+                           values ('20000000-0000-0000-0000-000000000001', auth.uid(), 'laugh')$$, 'one reaction per user');
+insert into public.blocks (blocker_id, blocked_id) values (auth.uid(), '00000000-0000-0000-0000-00000000000a');
+select pg_temp.check(not exists (select 1 from public.posts where id = '20000000-0000-0000-0000-000000000001'),
+                     'blocked author''s posts hidden');
+select pg_temp.check(not exists (select 1 from storage.objects where name = '00000000-0000-0000-0000-00000000000a/p1.m4a'),
+                     'blocked author''s audio unreadable');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select pg_temp.check(not exists (select 1 from public.posts where id = '20000000-0000-0000-0000-000000000001'),
+                     'banned member cannot see community posts');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+delete from public.blocks where blocker_id = auth.uid();
+
+-- ── chat
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select pg_temp.must_fail($$insert into public.conversations (is_group) values (false)$$, 'conversations only via RPC');
+select set_config('test.cid', public.start_conversation(array['00000000-0000-0000-0000-00000000000c']::uuid[])::text, true);
+select pg_temp.check(public.start_conversation(array['00000000-0000-0000-0000-00000000000c']::uuid[])::text
+                     = current_setting('test.cid'), '1:1 conversation reused');
+select pg_temp.check(not (select accepted from public.conversation_members
+                          where conversation_id = current_setting('test.cid')::uuid
+                            and user_id = '00000000-0000-0000-0000-00000000000c'), 'non-follower gets a request');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.must_fail($$insert into public.messages (conversation_id, sender_id, audio_path, duration_ms)
+                           values (current_setting('test.cid')::uuid, auth.uid(), auth.uid() || '/m.m4a', 3000)$$,
+                         'cannot reply before accepting');
+update public.conversation_members set accepted = true
+ where conversation_id = current_setting('test.cid')::uuid and user_id = auth.uid();
+insert into public.messages (conversation_id, sender_id, audio_path, duration_ms)
+values (current_setting('test.cid')::uuid, auth.uid(), auth.uid() || '/m.m4a', 3000);
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select pg_temp.check(not exists (select 1 from public.messages), 'outsider sees no messages');
+select pg_temp.check(not exists (select 1 from public.conversation_members), 'outsider sees no members');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.check((select count(*) from public.conversation_members
+                      where conversation_id = current_setting('test.cid')::uuid) = 2, 'member sees co-members (no recursion)');
+
+-- B follows A, so B is auto-accepted
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+insert into public.follows (follower_id, followee_id) values (auth.uid(), '00000000-0000-0000-0000-00000000000a');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select set_config('test.cid2', public.start_conversation(array['00000000-0000-0000-0000-00000000000b']::uuid[])::text, true);
+select pg_temp.check((select accepted from public.conversation_members
+                      where conversation_id = current_setting('test.cid2')::uuid
+                        and user_id = '00000000-0000-0000-0000-00000000000b'), 'follower auto-accepted');
+
+-- ── account deletion hands community to the next member
+select pg_temp.as_admin();
+delete from auth.users where id = '00000000-0000-0000-0000-00000000000a';
+select pg_temp.check((select owner_id from public.communities where id = '10000000-0000-0000-0000-000000000001')
+                     = '00000000-0000-0000-0000-00000000000c', 'ownership passes on owner deletion');
+select pg_temp.check(not exists (select 1 from public.posts where author_id = '00000000-0000-0000-0000-00000000000a'),
+                     'deleted user''s posts removed');
+
+\echo ALL RLS TESTS PASSED
+rollback;

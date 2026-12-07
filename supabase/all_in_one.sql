@@ -1,0 +1,833 @@
+-- ===== supabase/migrations/20261207000001_core.sql
+-- VoiceSpace core schema: profiles, communities, membership, follows, blocks, reports.
+-- Every table has Row Level Security enabled. Privileged changes go through
+-- SECURITY DEFINER functions that check auth.uid() themselves.
+
+create extension if not exists citext;
+create extension if not exists vector;
+
+-- ─────────────────────────────────────────────────────────────── profiles
+create table public.profiles (
+  id                    uuid primary key references auth.users (id) on delete cascade,
+  handle                citext unique
+                        check (handle ~ '^[a-z0-9_]{3,20}$'),
+  avatar_url            text,
+  bio                   text check (char_length(bio) <= 160),
+  -- True once the user passed the 13+ age gate. The birth date itself is never stored.
+  birth_year_verified   boolean not null default false,
+  onboarding_completed  boolean not null default false,
+  created_at            timestamptz not null default now(),
+  deleted_at            timestamptz
+);
+
+alter table public.profiles enable row level security;
+
+-- Pseudonymous public profile: anyone signed in can read handle/avatar/bio.
+create policy "profiles readable by signed-in users"
+  on public.profiles for select to authenticated
+  using (deleted_at is null or id = auth.uid());
+
+create policy "users update own profile"
+  on public.profiles for update to authenticated
+  using (id = auth.uid()) with check (id = auth.uid());
+
+-- Only these columns are client-editable; the age flag and timestamps are not.
+revoke update on public.profiles from authenticated, anon;
+grant update (handle, avatar_url, bio, onboarding_completed) on public.profiles to authenticated;
+revoke insert, delete on public.profiles from authenticated, anon;
+
+-- A profile row is created automatically for every new auth user.
+create function public.handle_new_user()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  insert into public.profiles (id) values (new.id);
+  return new;
+end $$;
+
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- Age gate. The client sends the birth date once; we check it and keep only the boolean.
+-- Under-13s get an error and nothing is written.
+create function public.confirm_age(birth_date date)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then
+    raise exception 'not authenticated' using errcode = '28000';
+  end if;
+  if birth_date > (current_date - interval '13 years')::date then
+    raise exception 'age_requirement_not_met' using errcode = 'P0001';
+  end if;
+  update public.profiles set birth_year_verified = true where id = auth.uid();
+end $$;
+
+revoke execute on function public.confirm_age(date) from public, anon;
+grant execute on function public.confirm_age(date) to authenticated;
+
+-- ──────────────────────────────────────────────────────────── communities
+create table public.communities (
+  id            uuid primary key default gen_random_uuid(),
+  name          citext not null unique
+                check (char_length(name) between 3 and 40 and name ~ '^[A-Za-z0-9][A-Za-z0-9 _&''-]*$'),
+  description   text not null default '' check (char_length(description) <= 500),
+  category      text not null check (category in (
+                  'music','comedy','tech','gaming','sports','news','science','books',
+                  'film_tv','wellbeing','relationships','learning','business','art',
+                  'food','travel','faith','local','other')),
+  icon_url      text,
+  owner_id      uuid references public.profiles (id) on delete set null,
+  member_count  integer not null default 0,
+  created_at    timestamptz not null default now()
+);
+
+create index communities_category_idx on public.communities (category, member_count desc);
+create index communities_name_trgm_idx on public.communities using btree (lower(name::text) text_pattern_ops);
+
+alter table public.communities enable row level security;
+
+create table public.community_members (
+  community_id  uuid not null references public.communities (id) on delete cascade,
+  user_id       uuid not null references public.profiles (id) on delete cascade,
+  role          text not null default 'member' check (role in ('member','moderator','owner')),
+  banned        boolean not null default false,
+  joined_at     timestamptz not null default now(),
+  primary key (community_id, user_id)
+);
+
+create index community_members_user_idx on public.community_members (user_id);
+alter table public.community_members enable row level security;
+
+-- Helpers used by policies. SECURITY DEFINER so they can read community_members
+-- without recursing into its own RLS policies.
+create function public.is_community_member(cid uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.community_members
+                 where community_id = cid and user_id = auth.uid() and not banned);
+$$;
+
+create function public.is_community_banned(cid uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.community_members
+                 where community_id = cid and user_id = auth.uid() and banned);
+$$;
+
+create function public.is_community_mod(cid uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.community_members
+                 where community_id = cid and user_id = auth.uid()
+                   and role in ('moderator','owner') and not banned);
+$$;
+
+-- communities policies
+create policy "communities readable by signed-in users"
+  on public.communities for select to authenticated using (true);
+
+create policy "signed-in users create communities they own"
+  on public.communities for insert to authenticated
+  with check (owner_id = auth.uid());
+
+create policy "moderators edit community"
+  on public.communities for update to authenticated
+  using (public.is_community_mod(id)) with check (public.is_community_mod(id));
+
+revoke update on public.communities from authenticated, anon;
+grant update (description, icon_url, category) on public.communities to authenticated;
+
+create policy "owner deletes community"
+  on public.communities for delete to authenticated using (owner_id = auth.uid());
+
+-- The creator becomes owner automatically.
+create function public.add_community_owner()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if new.owner_id is not null then
+    insert into public.community_members (community_id, user_id, role)
+    values (new.id, new.owner_id, 'owner');
+  end if;
+  return new;
+end $$;
+
+create trigger on_community_created
+  after insert on public.communities
+  for each row execute function public.add_community_owner();
+
+-- member_count excludes banned rows.
+create function public.refresh_member_count()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare cid uuid := coalesce(new.community_id, old.community_id);
+begin
+  update public.communities
+     set member_count = (select count(*) from public.community_members
+                         where community_id = cid and not banned)
+   where id = cid;
+  return null;
+end $$;
+
+create trigger community_members_count
+  after insert or update of banned or delete on public.community_members
+  for each row execute function public.refresh_member_count();
+
+-- When an owner deletes their account, hand the community to the longest-serving moderator,
+-- or failing that the longest-standing member.
+create function public.reassign_community_owner()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare heir uuid;
+begin
+  if new.owner_id is null and old.owner_id is not null then
+    select user_id into heir from public.community_members
+     where community_id = new.id and not banned and user_id <> old.owner_id
+     order by (role = 'moderator') desc, joined_at asc limit 1;
+    if heir is not null then
+      new.owner_id := heir;
+      update public.community_members set role = 'owner'
+       where community_id = new.id and user_id = heir;
+    end if;
+  end if;
+  return new;
+end $$;
+
+create trigger on_community_owner_removed
+  before update of owner_id on public.communities
+  for each row execute function public.reassign_community_owner();
+
+-- community_members policies
+create policy "memberships readable by signed-in users"
+  on public.community_members for select to authenticated using (true);
+
+create policy "users join communities as plain members"
+  on public.community_members for insert to authenticated
+  with check (user_id = auth.uid() and role = 'member' and not banned);
+
+-- Leaving: you can delete your own row unless you are banned (the ban must stick) or the owner.
+create policy "users leave communities"
+  on public.community_members for delete to authenticated
+  using (user_id = auth.uid() and not banned and role <> 'owner');
+
+-- Moderators remove (kick) non-owner members.
+create policy "moderators remove members"
+  on public.community_members for delete to authenticated
+  using (public.is_community_mod(community_id) and role = 'member');
+
+revoke update on public.community_members from authenticated, anon;
+
+-- Ban / unban. Moderators can ban members; only the owner can ban moderators.
+create function public.set_member_banned(cid uuid, target uuid, is_banned boolean)
+returns void language plpgsql security definer set search_path = '' as $$
+declare my_role text; their_role text;
+begin
+  select role into my_role from public.community_members
+   where community_id = cid and user_id = auth.uid() and not banned;
+  if my_role is null or my_role = 'member' then
+    raise exception 'not a moderator' using errcode = '42501';
+  end if;
+  select role into their_role from public.community_members
+   where community_id = cid and user_id = target;
+  if their_role = 'owner' or (their_role = 'moderator' and my_role <> 'owner') then
+    raise exception 'insufficient role' using errcode = '42501';
+  end if;
+  insert into public.community_members (community_id, user_id, role, banned)
+  values (cid, target, 'member', is_banned)
+  on conflict (community_id, user_id)
+  do update set banned = excluded.banned,
+                role = case when excluded.banned then 'member' else public.community_members.role end;
+end $$;
+
+-- Promote / demote moderators (owner only).
+create function public.set_member_role(cid uuid, target uuid, new_role text)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if new_role not in ('member','moderator') then
+    raise exception 'invalid role' using errcode = '22023';
+  end if;
+  if not exists (select 1 from public.community_members
+                 where community_id = cid and user_id = auth.uid() and role = 'owner') then
+    raise exception 'owner only' using errcode = '42501';
+  end if;
+  update public.community_members set role = new_role
+   where community_id = cid and user_id = target and role <> 'owner' and not banned;
+end $$;
+
+revoke execute on function public.set_member_banned(uuid, uuid, boolean) from public, anon;
+revoke execute on function public.set_member_role(uuid, uuid, text) from public, anon;
+grant execute on function public.set_member_banned(uuid, uuid, boolean) to authenticated;
+grant execute on function public.set_member_role(uuid, uuid, text) to authenticated;
+
+-- ──────────────────────────────────────────────────────────────── follows
+create table public.follows (
+  follower_id  uuid not null references public.profiles (id) on delete cascade,
+  followee_id  uuid not null references public.profiles (id) on delete cascade,
+  created_at   timestamptz not null default now(),
+  primary key (follower_id, followee_id),
+  check (follower_id <> followee_id)
+);
+create index follows_followee_idx on public.follows (followee_id);
+alter table public.follows enable row level security;
+
+create policy "follows readable" on public.follows for select to authenticated using (true);
+create policy "follow as yourself" on public.follows for insert to authenticated
+  with check (follower_id = auth.uid());
+create policy "unfollow as yourself" on public.follows for delete to authenticated
+  using (follower_id = auth.uid());
+
+-- ───────────────────────────────────────────────────────────────── blocks
+create table public.blocks (
+  blocker_id  uuid not null references public.profiles (id) on delete cascade,
+  blocked_id  uuid not null references public.profiles (id) on delete cascade,
+  created_at  timestamptz not null default now(),
+  primary key (blocker_id, blocked_id),
+  check (blocker_id <> blocked_id)
+);
+create index blocks_blocked_idx on public.blocks (blocked_id);
+alter table public.blocks enable row level security;
+
+create policy "see own blocks" on public.blocks for select to authenticated
+  using (blocker_id = auth.uid());
+create policy "block as yourself" on public.blocks for insert to authenticated
+  with check (blocker_id = auth.uid());
+create policy "unblock as yourself" on public.blocks for delete to authenticated
+  using (blocker_id = auth.uid());
+
+-- Blocking also removes follows in both directions.
+create function public.on_block_remove_follows()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  delete from public.follows
+   where (follower_id = new.blocker_id and followee_id = new.blocked_id)
+      or (follower_id = new.blocked_id and followee_id = new.blocker_id);
+  return new;
+end $$;
+
+create trigger on_block_created
+  after insert on public.blocks
+  for each row execute function public.on_block_remove_follows();
+
+-- True if either user has blocked the other.
+create function public.is_blocked_between(a uuid, b uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.blocks
+                 where (blocker_id = a and blocked_id = b) or (blocker_id = b and blocked_id = a));
+$$;
+
+-- ──────────────────────────────────────────────────────────────── reports
+create table public.reports (
+  id           uuid primary key default gen_random_uuid(),
+  reporter_id  uuid references public.profiles (id) on delete set null,
+  target_type  text not null check (target_type in ('post','comment','message','user','community')),
+  target_id    uuid not null,
+  reason       text not null check (reason in (
+                 'spam','harassment','hate','sexual','violence','self_harm',
+                 'child_safety','illegal','misinformation','impersonation','other')),
+  details      text check (char_length(details) <= 500),
+  status       text not null default 'open' check (status in ('open','reviewing','actioned','dismissed')),
+  created_at   timestamptz not null default now()
+);
+create index reports_target_idx on public.reports (target_type, target_id);
+create index reports_status_idx on public.reports (status, created_at);
+alter table public.reports enable row level security;
+
+create policy "file reports as yourself" on public.reports for insert to authenticated
+  with check (reporter_id = auth.uid() and status = 'open');
+create policy "see own reports" on public.reports for select to authenticated
+  using (reporter_id = auth.uid());
+
+-- ===== supabase/migrations/20261207000002_content.sql
+-- Posts, comments, reactions and the recommendation tables.
+-- Embedding size 384 matches gte-small, which Supabase Edge Functions can run natively.
+
+create table public.posts (
+  id                 uuid primary key default gen_random_uuid(),
+  community_id       uuid not null references public.communities (id) on delete cascade,
+  author_id          uuid not null references public.profiles (id) on delete cascade,
+  title              text check (char_length(title) <= 80),
+  audio_path         text not null,
+  duration_ms        integer not null check (duration_ms between 500 and 120000),
+  waveform           jsonb not null default '[]',
+  envelope           jsonb,
+  effect             text,
+  visual_style       text not null default 'minimal' check (visual_style in (
+                       'bars','circle_pulse','orb','particles','aurora','neon_wave','oscilloscope','minimal')),
+  visual_palette     text not null default 'default',
+  transcript         text,
+  topics             text[] not null default '{}',
+  embedding          vector(384),
+  moderation_status  text not null default 'pending'
+                     check (moderation_status in ('pending','ok','hidden','removed')),
+  created_at         timestamptz not null default now()
+);
+
+create index posts_community_new_idx on public.posts (community_id, created_at desc);
+create index posts_author_idx on public.posts (author_id, created_at desc);
+create index posts_ok_recent_idx on public.posts (created_at desc) where moderation_status = 'ok';
+create index posts_embedding_idx on public.posts using hnsw (embedding vector_cosine_ops);
+alter table public.posts enable row level security;
+
+-- Visible: approved posts not by someone you blocked or who blocked you, in a community
+-- you are not banned from. Authors always see their own; moderators see everything in
+-- their community.
+create policy "posts visible to readers"
+  on public.posts for select to authenticated
+  using (
+    author_id = auth.uid()
+    or public.is_community_mod(community_id)
+    or (moderation_status = 'ok'
+        and not public.is_blocked_between(auth.uid(), author_id)
+        and not public.is_community_banned(community_id))
+  );
+
+-- Members post into their communities, under their own uid folder, pending moderation.
+create policy "members create posts"
+  on public.posts for insert to authenticated
+  with check (
+    author_id = auth.uid()
+    and public.is_community_member(community_id)
+    and moderation_status = 'pending'
+    and audio_path like auth.uid()::text || '/%'
+  );
+
+create policy "authors delete own posts"
+  on public.posts for delete to authenticated using (author_id = auth.uid());
+
+-- Clients can only change the title. Moderation goes through moderate_post().
+revoke update on public.posts from authenticated, anon;
+grant update (title) on public.posts to authenticated;
+create policy "authors edit title" on public.posts for update to authenticated
+  using (author_id = auth.uid()) with check (author_id = auth.uid());
+
+-- Server-side fields (transcript, embedding, moderation) are written by Edge Functions
+-- with the service role, which bypasses RLS.
+
+create table public.comments (
+  id                 uuid primary key default gen_random_uuid(),
+  post_id            uuid not null references public.posts (id) on delete cascade,
+  parent_id          uuid references public.comments (id) on delete cascade,
+  author_id          uuid not null references public.profiles (id) on delete cascade,
+  audio_path         text not null,
+  duration_ms        integer not null check (duration_ms between 500 and 60000),
+  waveform           jsonb not null default '[]',
+  envelope           jsonb,
+  effect             text,
+  visual_style       text not null default 'minimal',
+  visual_palette     text not null default 'default',
+  transcript         text,
+  moderation_status  text not null default 'pending'
+                     check (moderation_status in ('pending','ok','hidden','removed')),
+  created_at         timestamptz not null default now()
+);
+create index comments_post_idx on public.comments (post_id, created_at);
+alter table public.comments enable row level security;
+
+-- Threads are one level deep: a reply's parent must be a top-level comment on the same post.
+create function public.check_comment_depth()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if new.parent_id is not null and not exists (
+       select 1 from public.comments
+        where id = new.parent_id and post_id = new.post_id and parent_id is null) then
+    raise exception 'replies must target a top-level comment on the same post' using errcode = '23514';
+  end if;
+  return new;
+end $$;
+create trigger comments_depth before insert on public.comments
+  for each row execute function public.check_comment_depth();
+
+create function public.post_community(pid uuid)
+returns uuid language sql stable security definer set search_path = '' as $$
+  select community_id from public.posts where id = pid;
+$$;
+
+create policy "comments visible to readers"
+  on public.comments for select to authenticated
+  using (
+    author_id = auth.uid()
+    or public.is_community_mod(public.post_community(post_id))
+    or (moderation_status = 'ok'
+        and not public.is_blocked_between(auth.uid(), author_id)
+        and exists (select 1 from public.posts p where p.id = post_id))  -- inherits post visibility
+  );
+
+create policy "users comment on visible posts"
+  on public.comments for insert to authenticated
+  with check (
+    author_id = auth.uid()
+    and moderation_status = 'pending'
+    and audio_path like auth.uid()::text || '/%'
+    and exists (select 1 from public.posts p
+                 where p.id = post_id and p.moderation_status = 'ok'
+                   and not public.is_blocked_between(auth.uid(), p.author_id))
+    and not public.is_community_banned(public.post_community(post_id))
+  );
+
+create policy "authors delete own comments"
+  on public.comments for delete to authenticated using (author_id = auth.uid());
+revoke update on public.comments from authenticated, anon;
+
+-- Moderator removal of posts / comments in their community.
+create function public.moderate_content(target_type text, target uuid, new_status text)
+returns void language plpgsql security definer set search_path = '' as $$
+declare cid uuid;
+begin
+  if new_status not in ('ok','hidden','removed') then
+    raise exception 'invalid status' using errcode = '22023';
+  end if;
+  if target_type = 'post' then
+    select community_id into cid from public.posts where id = target;
+  elsif target_type = 'comment' then
+    select p.community_id into cid from public.comments c join public.posts p on p.id = c.post_id
+     where c.id = target;
+  else
+    raise exception 'invalid target type' using errcode = '22023';
+  end if;
+  if cid is null or not public.is_community_mod(cid) then
+    raise exception 'not a moderator' using errcode = '42501';
+  end if;
+  if target_type = 'post' then
+    update public.posts set moderation_status = new_status where id = target;
+  else
+    update public.comments set moderation_status = new_status where id = target;
+  end if;
+end $$;
+revoke execute on function public.moderate_content(text, uuid, text) from public, anon;
+grant execute on function public.moderate_content(text, uuid, text) to authenticated;
+
+-- ───────────────────────────────────────────────────────────── reactions
+create table public.reactions (
+  post_id     uuid not null references public.posts (id) on delete cascade,
+  user_id     uuid not null references public.profiles (id) on delete cascade,
+  type        text not null check (type in ('applause','laugh','wow','agree','heart','fire')),
+  created_at  timestamptz not null default now(),
+  primary key (post_id, user_id)
+);
+alter table public.reactions enable row level security;
+
+create policy "reactions on visible posts readable" on public.reactions for select to authenticated
+  using (exists (select 1 from public.posts p where p.id = post_id));
+create policy "react as yourself" on public.reactions for insert to authenticated
+  with check (user_id = auth.uid()
+              and exists (select 1 from public.posts p where p.id = post_id and p.moderation_status = 'ok'));
+create policy "change own reaction" on public.reactions for update to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
+create policy "remove own reaction" on public.reactions for delete to authenticated
+  using (user_id = auth.uid());
+
+-- ─────────────────────────────────────────────────── recommendation data
+create table public.interactions (
+  id          bigint generated always as identity primary key,
+  user_id     uuid not null references public.profiles (id) on delete cascade,
+  post_id     uuid not null references public.posts (id) on delete cascade,
+  event       text not null check (event in (
+                'view','listen','finish','skip','replay','react','comment','share','not_interested','show_less')),
+  listen_ms   integer check (listen_ms >= 0),
+  created_at  timestamptz not null default now()
+);
+create index interactions_user_idx on public.interactions (user_id, created_at desc);
+create index interactions_post_idx on public.interactions (post_id, event);
+alter table public.interactions enable row level security;
+
+create policy "log own interactions" on public.interactions for insert to authenticated
+  with check (user_id = auth.uid());
+create policy "read own interactions" on public.interactions for select to authenticated
+  using (user_id = auth.uid());
+
+create table public.user_interests (
+  user_id          uuid primary key references public.profiles (id) on delete cascade,
+  interest_vector  vector(384),
+  updated_at       timestamptz not null default now()
+);
+alter table public.user_interests enable row level security;
+create policy "read own interests" on public.user_interests for select to authenticated
+  using (user_id = auth.uid());
+-- "Reset my recommendations"
+create policy "delete own interests" on public.user_interests for delete to authenticated
+  using (user_id = auth.uid());
+
+create table public.user_feed_prefs (
+  user_id              uuid primary key references public.profiles (id) on delete cascade,
+  personalised         boolean not null default true,
+  muted_community_ids  uuid[] not null default '{}'
+);
+alter table public.user_feed_prefs enable row level security;
+create policy "manage own feed prefs" on public.user_feed_prefs for all to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+create table public.post_stats (
+  post_id     uuid primary key references public.posts (id) on delete cascade,
+  views       integer not null default 0,
+  finishes    integer not null default 0,
+  skips       integer not null default 0,
+  reactions   integer not null default 0,
+  comments    integer not null default 0,
+  score       double precision not null default 0,
+  updated_at  timestamptz not null default now()
+);
+alter table public.post_stats enable row level security;
+create policy "stats of visible posts readable" on public.post_stats for select to authenticated
+  using (exists (select 1 from public.posts p where p.id = post_id));
+
+create function public.create_post_stats()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  insert into public.post_stats (post_id) values (new.id);
+  return new;
+end $$;
+create trigger on_post_created after insert on public.posts
+  for each row execute function public.create_post_stats();
+
+create function public.bump_reaction_count()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  update public.post_stats
+     set reactions = reactions + case when tg_op = 'INSERT' then 1 else -1 end,
+         updated_at = now()
+   where post_id = coalesce(new.post_id, old.post_id);
+  return null;
+end $$;
+create trigger reactions_count after insert or delete on public.reactions
+  for each row execute function public.bump_reaction_count();
+
+create function public.bump_comment_count()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  update public.post_stats
+     set comments = comments + case when tg_op = 'INSERT' then 1 else -1 end,
+         updated_at = now()
+   where post_id = coalesce(new.post_id, old.post_id);
+  return null;
+end $$;
+create trigger comments_count after insert or delete on public.comments
+  for each row execute function public.bump_comment_count();
+
+-- ===== supabase/migrations/20261207000003_chat.sql
+-- Voice chat: 1:1 and groups of up to 10. A member whose `accepted` is false sees the
+-- conversation as a message request. Someone who follows the sender is auto-accepted.
+
+create table public.conversations (
+  id          uuid primary key default gen_random_uuid(),
+  is_group    boolean not null default false,
+  title       text check (char_length(title) <= 60),
+  created_by  uuid references public.profiles (id) on delete set null,
+  created_at  timestamptz not null default now()
+);
+alter table public.conversations enable row level security;
+
+create table public.conversation_members (
+  conversation_id  uuid not null references public.conversations (id) on delete cascade,
+  user_id          uuid not null references public.profiles (id) on delete cascade,
+  accepted         boolean not null default false,
+  last_read_at     timestamptz,
+  joined_at        timestamptz not null default now(),
+  primary key (conversation_id, user_id)
+);
+create index conversation_members_user_idx on public.conversation_members (user_id);
+alter table public.conversation_members enable row level security;
+
+create table public.messages (
+  id               uuid primary key default gen_random_uuid(),
+  conversation_id  uuid not null references public.conversations (id) on delete cascade,
+  sender_id        uuid not null references public.profiles (id) on delete cascade,
+  audio_path       text not null,
+  duration_ms      integer not null check (duration_ms between 300 and 60000),
+  waveform         jsonb not null default '[]',
+  envelope         jsonb,
+  effect           text,
+  visual_style     text not null default 'minimal',
+  visual_palette   text not null default 'default',
+  played_by        jsonb not null default '{}',   -- { "<user uuid>": "<timestamp>" }
+  created_at       timestamptz not null default now()
+);
+create index messages_conversation_idx on public.messages (conversation_id, created_at desc);
+alter table public.messages enable row level security;
+
+create function public.is_conversation_member(cid uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.conversation_members
+                 where conversation_id = cid and user_id = auth.uid());
+$$;
+
+create policy "members see conversation" on public.conversations for select to authenticated
+  using (public.is_conversation_member(id));
+create policy "members rename group" on public.conversations for update to authenticated
+  using (is_group and public.is_conversation_member(id))
+  with check (is_group and public.is_conversation_member(id));
+revoke update on public.conversations from authenticated, anon;
+grant update (title) on public.conversations to authenticated;
+revoke insert, delete on public.conversations from authenticated, anon;  -- use start_conversation()
+
+create policy "members see co-members" on public.conversation_members for select to authenticated
+  using (public.is_conversation_member(conversation_id));
+create policy "update own membership" on public.conversation_members for update to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
+revoke update on public.conversation_members from authenticated, anon;
+grant update (accepted, last_read_at) on public.conversation_members to authenticated;
+create policy "leave conversation" on public.conversation_members for delete to authenticated
+  using (user_id = auth.uid());
+revoke insert on public.conversation_members from authenticated, anon;
+
+create policy "members read messages" on public.messages for select to authenticated
+  using (public.is_conversation_member(conversation_id)
+         and not public.is_blocked_between(auth.uid(), sender_id));
+
+-- Sending: you must be a member who has accepted the conversation, and nobody in it may
+-- have blocked you (for 1:1 that means the other person).
+create policy "members send messages" on public.messages for insert to authenticated
+  with check (
+    sender_id = auth.uid()
+    and audio_path like auth.uid()::text || '/%'
+    and exists (select 1 from public.conversation_members m
+                 where m.conversation_id = messages.conversation_id
+                   and m.user_id = auth.uid() and m.accepted)
+    and not exists (select 1 from public.conversation_members m
+                     where m.conversation_id = messages.conversation_id
+                       and public.is_blocked_between(auth.uid(), m.user_id))
+  );
+create policy "senders delete own messages" on public.messages for delete to authenticated
+  using (sender_id = auth.uid());
+revoke update on public.messages from authenticated, anon;
+
+-- Start a conversation, or return the existing 1:1 with the same person.
+create function public.start_conversation(member_ids uuid[], group_title text default null)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare
+  me uuid := auth.uid();
+  others uuid[];
+  cid uuid;
+  other uuid;
+begin
+  if me is null then raise exception 'not authenticated' using errcode = '28000'; end if;
+  select array_agg(distinct x) into others
+    from unnest(member_ids) x where x is not null and x <> me;
+  if others is null or array_length(others, 1) = 0 then
+    raise exception 'no recipients' using errcode = '22023';
+  end if;
+  if array_length(others, 1) > 9 then
+    raise exception 'groups are limited to 10 people' using errcode = '22023';
+  end if;
+  foreach other in array others loop
+    if public.is_blocked_between(me, other) then
+      raise exception 'cannot message this user' using errcode = '42501';
+    end if;
+    if not exists (select 1 from public.profiles where id = other and deleted_at is null) then
+      raise exception 'unknown user' using errcode = '22023';
+    end if;
+  end loop;
+
+  if array_length(others, 1) = 1 then
+    select c.id into cid from public.conversations c
+      join public.conversation_members a on a.conversation_id = c.id and a.user_id = me
+      join public.conversation_members b on b.conversation_id = c.id and b.user_id = others[1]
+     where not c.is_group limit 1;
+    if cid is not null then return cid; end if;
+  end if;
+
+  insert into public.conversations (is_group, title, created_by)
+  values (array_length(others, 1) > 1, group_title, me) returning id into cid;
+
+  insert into public.conversation_members (conversation_id, user_id, accepted)
+  values (cid, me, true);
+
+  -- Auto-accept for recipients who follow the sender; everyone else gets a request.
+  insert into public.conversation_members (conversation_id, user_id, accepted)
+  select cid, o, exists (select 1 from public.follows f where f.follower_id = o and f.followee_id = me)
+    from unnest(others) o;
+
+  return cid;
+end $$;
+
+create function public.mark_message_played(mid uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  update public.messages m
+     set played_by = m.played_by || jsonb_build_object(auth.uid()::text, now())
+   where m.id = mid and m.sender_id <> auth.uid()
+     and public.is_conversation_member(m.conversation_id);
+end $$;
+
+revoke execute on function public.start_conversation(uuid[], text) from public, anon;
+revoke execute on function public.mark_message_played(uuid) from public, anon;
+grant execute on function public.start_conversation(uuid[], text) to authenticated;
+grant execute on function public.mark_message_played(uuid) to authenticated;
+
+-- Realtime delivery for chat
+alter publication supabase_realtime add table public.messages;
+
+-- ===== supabase/migrations/20261207000004_storage.sql
+-- Storage. Every object lives under "<uploader uid>/..." so account deletion can find it.
+-- Audio buckets are private: reading needs a signed URL, and creating one requires the
+-- SELECT policy below, which defers to the RLS on posts / comments / messages.
+-- Avatars and community icons are public images.
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types) values
+  ('post-audio',      'post-audio',      false, 5242880, array['audio/mp4','audio/m4a','audio/aac']),
+  ('comment-audio',   'comment-audio',   false, 2621440, array['audio/mp4','audio/m4a','audio/aac']),
+  ('message-audio',   'message-audio',   false, 2621440, array['audio/mp4','audio/m4a','audio/aac']),
+  ('avatars',         'avatars',         true,  1048576, array['image/jpeg','image/png','image/webp']),
+  ('community-icons', 'community-icons', true,  1048576, array['image/jpeg','image/png','image/webp'])
+on conflict (id) do nothing;
+
+-- Uploads: only into your own folder.
+create policy "upload to own folder"
+  on storage.objects for insert to authenticated
+  with check (
+    bucket_id in ('post-audio','comment-audio','message-audio','avatars','community-icons')
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+create policy "replace own files"
+  on storage.objects for update to authenticated
+  using (bucket_id in ('avatars','community-icons') and (storage.foldername(name))[1] = auth.uid()::text);
+
+create policy "delete own files"
+  on storage.objects for delete to authenticated
+  using ((storage.foldername(name))[1] = auth.uid()::text);
+
+-- Reads.
+create policy "read own audio"
+  on storage.objects for select to authenticated
+  using (bucket_id in ('post-audio','comment-audio','message-audio')
+         and (storage.foldername(name))[1] = auth.uid()::text);
+
+create policy "read audio of visible posts"
+  on storage.objects for select to authenticated
+  using (bucket_id = 'post-audio'
+         and exists (select 1 from public.posts p where p.audio_path = objects.name));
+
+create policy "read audio of visible comments"
+  on storage.objects for select to authenticated
+  using (bucket_id = 'comment-audio'
+         and exists (select 1 from public.comments c where c.audio_path = objects.name));
+
+create policy "read audio of own conversations"
+  on storage.objects for select to authenticated
+  using (bucket_id = 'message-audio'
+         and exists (select 1 from public.messages m where m.audio_path = objects.name));
+
+create index if not exists posts_audio_path_idx on public.posts (audio_path);
+create index if not exists comments_audio_path_idx on public.comments (audio_path);
+create index if not exists messages_audio_path_idx on public.messages (audio_path);
+
+-- ===== supabase/seed.sql
+-- Starter communities so onboarding's "pick 3+" has something to show on a fresh database.
+-- owner_id is null: these are house communities until staff assign moderators.
+insert into public.communities (name, description, category) values
+  ('Late Night Thoughts', 'The ideas that only show up after midnight.', 'wellbeing'),
+  ('Shower Thoughts', 'Small revelations, spoken out loud.', 'comedy'),
+  ('Indie Music', 'Share tracks you love and say why.', 'music'),
+  ('Bedroom Producers', 'Beats, mixes and gear talk.', 'music'),
+  ('Stand-up Practice', 'Try a bit. Get a laugh (or not).', 'comedy'),
+  ('Tech Talk', 'Gadgets, apps and where it is all going.', 'tech'),
+  ('Indie Devs', 'Building things on your own.', 'tech'),
+  ('Retro Gaming', 'Cartridges, pixels and memories.', 'gaming'),
+  ('Premier League', 'Match reactions and hot takes.', 'sports'),
+  ('NFL Sundays', 'Every game, every week.', 'sports'),
+  ('Book Club', 'What are you reading? Tell us in two minutes.', 'books'),
+  ('Film Buffs', 'Reviews, recommendations and rants.', 'film_tv'),
+  ('Space & Astronomy', 'Rockets, planets and the night sky.', 'science'),
+  ('Mental Health Check-in', 'A kind place to talk. Not a substitute for professional help.', 'wellbeing'),
+  ('Language Exchange', 'Practise speaking with people around the world.', 'learning'),
+  ('Side Hustles', 'Small businesses and the people running them.', 'business'),
+  ('Home Cooking', 'Recipes told, not typed.', 'food'),
+  ('Travel Stories', 'Where you went and what happened.', 'travel'),
+  ('London', 'Life in the capital.', 'local'),
+  ('New York', 'The city that never stops talking.', 'local')
+on conflict (name) do nothing;
+
