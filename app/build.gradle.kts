@@ -45,6 +45,11 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // Sounds are opened with AssetManager.openFd, which needs them stored uncompressed.
+    androidResources {
+        noCompress += "flac"
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true

@@ -6,7 +6,16 @@ import androidx.lifecycle.viewModelScope
 import app.voicespace.audio.AacEncoder
 import app.voicespace.audio.AudioMath
 import app.voicespace.audio.PcmPreviewPlayer
+import app.voicespace.audio.Sound
+import app.voicespace.audio.SoundLibrary
+import app.voicespace.audio.VisualEnvelope
 import app.voicespace.audio.VoiceRecorder
+import app.voicespace.audio.dsp.AudioSettings
+import app.voicespace.audio.dsp.BedSettings
+import app.voicespace.audio.dsp.SoundPlacement
+import app.voicespace.audio.dsp.VoiceEffect
+import app.voicespace.audio.dsp.VoiceEffects
+import app.voicespace.audio.dsp.VoiceProcessor
 import app.voicespace.core.safeCall
 import app.voicespace.core.userMessage
 import app.voicespace.data.Community
@@ -14,10 +23,16 @@ import app.voicespace.data.Post
 import app.voicespace.data.auth.AuthRepository
 import app.voicespace.data.community.CommunityRepository
 import app.voicespace.data.post.PostRepository
+import app.voicespace.ui.visual.VisualPalette
+import app.voicespace.ui.visual.VisualStyle
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -38,10 +53,18 @@ data class RecordUi(
     val elapsedMs: Long = 0,
     val level: Float = 0f,
     val clipMs: Long = 0,
-    val waveform: List<Float> = emptyList(),   // of the whole recording, for the trim view
+    val waveform: List<Float> = emptyList(),   // of the whole raw recording, for the trim view
     val trimStartMs: Long = 0,
     val trimEndMs: Long = 0,
-    val previewPositionMs: Long? = null,       // null = not previewing; else ms from clip start
+    val previewPositionMs: Long? = null,       // null = not previewing; else ms within the trimmed clip
+    // Sound
+    val audio: AudioSettings = AudioSettings(),
+    val rendering: Boolean = false,            // processing the clip with the current settings
+    val renderProgress: Float = 0f,
+    val envelope: VisualEnvelope? = null,      // of the processed clip, drives the live visual
+    // Look
+    val style: VisualStyle = VisualStyle.AURORA,
+    val palette: VisualPalette = VisualPalette.DEFAULT,
     val error: String? = null,
     val published: Post? = null,
 ) {
@@ -58,6 +81,7 @@ class RecordViewModel @Inject constructor(
     private val communities: CommunityRepository,
     private val posts: PostRepository,
     private val recorder: VoiceRecorder,
+    private val sounds: SoundLibrary,
 ) : ViewModel() {
     private val _ui = MutableStateFlow(RecordUi())
     val ui = _ui.asStateFlow()
@@ -66,6 +90,15 @@ class RecordViewModel @Inject constructor(
     private var pcm: ShortArray = ShortArray(0)
     private var recordJob: Job? = null
     private var previewJob: Job? = null
+
+    // Processing caches, keyed by what they depend on, so changing one setting only redoes
+    // the stages after it. Clean-up is the slow stage and rarely changes.
+    private data class Trim(val start: Long, val end: Long)
+    private data class VoicedKey(val trim: Trim, val cleanUp: Boolean, val effect: VoiceEffect)
+    @Volatile private var cleanedCache: Pair<Trim, FloatArray>? = null
+    @Volatile private var voicedCache: Pair<VoicedKey, FloatArray>? = null
+    private var rendered: Deferred<FloatArray>? = null
+    private var renderJob: Job? = null
 
     init {
         loadCommunities()
@@ -91,6 +124,8 @@ class RecordViewModel @Inject constructor(
     fun onTitle(t: String) = _ui.update { it.copy(title = t.take(PostRepository.TITLE_MAX)) }
     fun clearPublished() = _ui.update { it.copy(published = null) }
 
+    // ── recording
+
     fun startRecording() {
         if (_ui.value.phase == RecordPhase.RECORDING) return
         stopPreview()
@@ -112,8 +147,13 @@ class RecordViewModel @Inject constructor(
             return
         }
         pcm = samples
+        clearCaches()
         val bars = withContext(Dispatchers.Default) { AudioMath.waveform(samples, 120) }
-        _ui.update { it.copy(phase = RecordPhase.REVIEW, clipMs = ms, waveform = bars, trimStartMs = 0, trimEndMs = ms) }
+        _ui.update {
+            it.copy(phase = RecordPhase.REVIEW, clipMs = ms, waveform = bars, trimStartMs = 0, trimEndMs = ms,
+                audio = it.audio.copy(sounds = emptyList()))
+        }
+        render()
     }
 
     fun setTrim(startMs: Long, endMs: Long) {
@@ -121,16 +161,97 @@ class RecordViewModel @Inject constructor(
         val clip = _ui.value.clipMs
         val start = startMs.coerceIn(0, clip)
         _ui.update { it.copy(trimStartMs = start, trimEndMs = endMs.coerceIn(start, clip)) }
+        render(debounceMs = 400) // trim drags fire often; wait until the finger settles
     }
+
+    // ── sound settings
+
+    fun setCleanUp(on: Boolean) = updateAudio { it.copy(cleanUp = on) }
+    fun setEffect(effect: VoiceEffect) = updateAudio { it.copy(effect = effect) }
+
+    /** Drops [sound] at the current preview position (or the start), so you can place it while listening. */
+    fun addSound(sound: Sound) {
+        val at = _ui.value.previewPositionMs ?: 0L
+        updateAudio { it.copy(sounds = (it.sounds + SoundPlacement(sound.key, at)).sortedBy { s -> s.atMs }) }
+    }
+
+    fun removeSound(index: Int) = updateAudio { it.copy(sounds = it.sounds.filterIndexed { i, _ -> i != index }) }
+
+    fun setBed(sound: Sound?) = updateAudio { a ->
+        a.copy(bed = sound?.let { BedSettings(it.key, a.bed?.volume ?: 0.25f) })
+    }
+
+    fun setBedVolume(volume: Float) = updateAudio { a -> a.copy(bed = a.bed?.copy(volume = volume.coerceIn(0f, 1f))) }
+
+    private fun updateAudio(change: (AudioSettings) -> AudioSettings) {
+        stopPreview()
+        _ui.update { it.copy(audio = change(it.audio)) }
+        render(debounceMs = 150)
+    }
+
+    // ── look
+
+    fun setStyle(style: VisualStyle) = _ui.update { it.copy(style = style) }
+    fun setPalette(palette: VisualPalette) = _ui.update { it.copy(palette = palette) }
+
+    // ── processing
+
+    private fun clearCaches() {
+        renderJob?.cancel(); rendered?.cancel(); rendered = null
+        cleanedCache = null; voicedCache = null
+    }
+
+    /** Re-processes the trimmed clip with the current settings in the background. */
+    private fun render(debounceMs: Long = 0) {
+        renderJob?.cancel()
+        rendered?.cancel()
+        val s = _ui.value
+        if (pcm.isEmpty()) return
+        val trim = Trim(s.trimStartMs, s.trimEndMs)
+        val settings = s.audio
+        _ui.update { it.copy(rendering = true, renderProgress = 0f) }
+        val deferred = viewModelScope.async(Dispatchers.Default) {
+            delay(debounceMs)
+            val raw = VoiceProcessor.toFloat(AudioMath.trim(pcm, trim.start, trim.end))
+            val clean = if (!settings.cleanUp) raw else {
+                cleanedCache?.takeIf { it.first == trim }?.second
+                    ?: VoiceProcessor.cleanUp(raw).also { cleanedCache = trim to it }
+            }
+            ensureActive()
+            _ui.update { it.copy(renderProgress = 0.4f) }
+            val vKey = VoicedKey(trim, settings.cleanUp, settings.effect)
+            val voice = voicedCache?.takeIf { it.first == vKey }?.second
+                ?: VoiceEffects.apply(clean, settings.effect).also { voicedCache = vKey to it }
+            ensureActive()
+            _ui.update { it.copy(renderProgress = 0.8f) }
+            VoiceProcessor.finish(voice, settings, sounds::load)
+        }
+        rendered = deferred
+        renderJob = viewModelScope.launch {
+            safeCall { deferred.await() }
+                .onSuccess { out ->
+                    val env = withContext(Dispatchers.Default) { AudioMath.visualEnvelope(out) }
+                    _ui.update { it.copy(rendering = false, renderProgress = 1f, envelope = env) }
+                }
+                .onFailure { e ->
+                    if (e !is kotlinx.coroutines.CancellationException) {
+                        _ui.update { it.copy(rendering = false, error = "Couldn't apply the effect: ${e.userMessage()}") }
+                    }
+                }
+        }
+    }
+
+    private suspend fun processed(): FloatArray = (rendered ?: error("Nothing recorded")).await()
+
+    // ── preview
 
     fun togglePreview() {
         if (previewJob?.isActive == true) { stopPreview(); return }
-        val s = _ui.value
-        val part = AudioMath.trim(pcm, s.trimStartMs, s.trimEndMs)
-        _ui.update { it.copy(previewPositionMs = s.trimStartMs) }
+        _ui.update { it.copy(previewPositionMs = 0) }
         previewJob = viewModelScope.launch {
             safeCall {
-                PcmPreviewPlayer.play(part, onPosition = { pos -> _ui.update { it.copy(previewPositionMs = s.trimStartMs + pos) } })
+                val out = VoiceProcessor.toShort(processed())
+                PcmPreviewPlayer.play(out, onPosition = { pos -> _ui.update { it.copy(previewPositionMs = pos) } })
             }
             _ui.update { it.copy(previewPositionMs = null) }
         }
@@ -146,9 +267,12 @@ class RecordViewModel @Inject constructor(
     fun discard() {
         stopPreview()
         recordJob?.cancel()
+        clearCaches()
         pcm = ShortArray(0)
-        _ui.update { it.copy(phase = RecordPhase.READY, clipMs = 0, waveform = emptyList(), error = null) }
+        _ui.update { it.copy(phase = RecordPhase.READY, clipMs = 0, waveform = emptyList(), envelope = null, error = null) }
     }
+
+    // ── publish
 
     fun publish() {
         val s = _ui.value
@@ -159,8 +283,11 @@ class RecordViewModel @Inject constructor(
         viewModelScope.launch {
             val file = File(context.cacheDir, "upload-${UUID.randomUUID()}.m4a")
             safeCall {
-                val part = AudioMath.trim(pcm, s.trimStartMs, s.trimEndMs)
-                val (waveform, envelope) = withContext(Dispatchers.Default) { AudioMath.waveform(part) to AudioMath.envelope(part) }
+                val out = processed()
+                val part = VoiceProcessor.toShort(out)
+                val (waveform, envelope) = withContext(Dispatchers.Default) {
+                    AudioMath.waveform(part) to (_ui.value.envelope ?: AudioMath.visualEnvelope(out))
+                }
                 AacEncoder.encode(part, file)
                 val bytes = withContext(Dispatchers.IO) { file.readBytes() }
                 posts.publish(
@@ -171,11 +298,18 @@ class RecordViewModel @Inject constructor(
                     durationMs = AudioMath.samplesToMs(part.size),
                     waveform = waveform,
                     envelope = envelope,
+                    effect = s.audio.effect.key,
+                    visualStyle = s.style.key,
+                    visualPalette = s.palette.key,
                 )
             }.onSuccess { post ->
                 pcm = ShortArray(0)
+                clearCaches()
                 _ui.update {
-                    RecordUi(communities = it.communities, communitiesLoaded = true, communityId = it.communityId, published = post)
+                    RecordUi(
+                        communities = it.communities, communitiesLoaded = true, communityId = it.communityId,
+                        style = it.style, palette = it.palette, published = post,
+                    )
                 }
             }.onFailure { e ->
                 _ui.update { it.copy(phase = RecordPhase.REVIEW, error = "Couldn't publish: ${e.userMessage()}") }
@@ -188,5 +322,6 @@ class RecordViewModel @Inject constructor(
     override fun onCleared() {
         recorder.stop()
         pcm = ShortArray(0)
+        clearCaches()
     }
 }

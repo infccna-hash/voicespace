@@ -14,8 +14,8 @@ object AudioMath {
     /** Number of waveform bars stored with each clip (spec: ~100). */
     const val WAVEFORM_BARS = 100
 
-    /** Envelope frame length: 20 values per second drive the playback visuals. */
-    const val ENVELOPE_FRAME_MS = 50
+    /** Visual envelope rate: values per second that drive the playback visuals. */
+    const val ENVELOPE_FPS = 30
 
     fun msToSamples(ms: Long, sampleRate: Int = SAMPLE_RATE): Int = (ms * sampleRate / 1000).toInt()
     fun samplesToMs(samples: Int, sampleRate: Int = SAMPLE_RATE): Long = samples * 1000L / sampleRate
@@ -37,19 +37,44 @@ object AudioMath {
         return normalise(peaks)
     }
 
-    /** RMS level per [frameMs] frame, in 0..1, normalised like [waveform]. */
-    fun envelope(pcm: ShortArray, frameMs: Int = ENVELOPE_FRAME_MS, sampleRate: Int = SAMPLE_RATE): List<Float> {
-        val frame = max(1, sampleRate * frameMs / 1000)
-        if (pcm.isEmpty()) return emptyList()
-        val frames = (pcm.size + frame - 1) / frame
+    /** RMS level per frame at [fps] frames per second, in 0..1, normalised like [waveform]. */
+    fun envelope(pcm: ShortArray, fps: Int = ENVELOPE_FPS, sampleRate: Int = SAMPLE_RATE): List<Float> =
+        envelope(FloatArray(pcm.size) { pcm[it] / 32768f }, fps, sampleRate)
+
+    fun envelope(x: FloatArray, fps: Int = ENVELOPE_FPS, sampleRate: Int = SAMPLE_RATE): List<Float> {
+        val frame = max(1, sampleRate / fps)
+        if (x.isEmpty()) return emptyList()
+        val frames = (x.size + frame - 1) / frame
         val rms = FloatArray(frames) { i ->
             val from = i * frame
-            val to = min(pcm.size, from + frame)
+            val to = min(x.size, from + frame)
             var sum = 0.0
-            for (j in from until to) { val v = pcm[j] / 32768.0; sum += v * v }
+            for (j in from until to) { val v = x[j].toDouble(); sum += v * v }
             sqrt(sum / (to - from)).toFloat()
         }
         return normalise(rms)
+    }
+
+    /**
+     * What the listener's app animates: overall loudness plus bass (< 300 Hz), mid
+     * (~300 Hz – 3 kHz) and treble (> 3 kHz) levels, [ENVELOPE_FPS] times a second.
+     */
+    fun visualEnvelope(x: FloatArray, sampleRate: Int = SAMPLE_RATE): VisualEnvelope {
+        fun band(vararg filters: app.voicespace.audio.dsp.Biquad): List<Float> {
+            val y = x.copyOf()
+            filters.forEach { it.processInPlace(y) }
+            return envelope(y, ENVELOPE_FPS, sampleRate)
+        }
+        return VisualEnvelope(
+            fps = ENVELOPE_FPS,
+            rms = VisualEnvelope.quantise(envelope(x, ENVELOPE_FPS, sampleRate)),
+            low = VisualEnvelope.quantise(band(app.voicespace.audio.dsp.Biquad.lowPass(300.0, sampleRate))),
+            mid = VisualEnvelope.quantise(band(
+                app.voicespace.audio.dsp.Biquad.highPass(300.0, sampleRate),
+                app.voicespace.audio.dsp.Biquad.lowPass(3000.0, sampleRate),
+            )),
+            high = VisualEnvelope.quantise(band(app.voicespace.audio.dsp.Biquad.highPass(3000.0, sampleRate))),
+        )
     }
 
     /** Scale so the maximum is 1; near-silence (max below -50 dBFS) is left as is. */

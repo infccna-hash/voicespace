@@ -21,7 +21,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.clickable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,8 +48,13 @@ fun MiniPlayer(vm: PlayerViewModel = hiltViewModel()) {
     val ui by vm.player.ui.collectAsStateWithLifecycle()
     val post = ui.post ?: return
     val handle = post.authorHandle ?: "someone"
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    if (expanded) NowPlaying(vm.player, onDismiss = { expanded = false })
 
-    Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
+    Surface(
+        tonalElevation = 3.dp,
+        modifier = Modifier.fillMaxWidth().clickable(onClickLabel = "Open full screen player") { expanded = true },
+    ) {
         Column {
             LinearProgressIndicator(
                 progress = { if (ui.durationMs > 0) (ui.positionMs.toFloat() / ui.durationMs).coerceIn(0f, 1f) else 0f },

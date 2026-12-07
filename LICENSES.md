@@ -1,0 +1,36 @@
+# Licences of bundled content
+
+## Sound effects and background beds
+
+All files in `app/src/main/assets/sounds/` are **original works created for VoiceSpace**.
+They are synthesised from scratch by [`tools/generate_sounds.py`](tools/generate_sounds.py)
+(sine waves, filtered noise and envelopes). No third-party recordings or samples are used,
+so there is nothing to attribute and they can be used commercially. Run the script to
+regenerate them byte-for-byte (fixed random seed).
+
+| File | Kind | Source |
+|---|---|---|
+| `applause.flac` | effect | original, synthesised (`applause()`) |
+| `ding.flac` | effect | original, synthesised (`ding()`) |
+| `drum_roll.flac` | effect | original, synthesised (`drum_roll()`) |
+| `rimshot.flac` | effect | original, synthesised (`rimshot()`) |
+| `whoosh.flac` | effect | original, synthesised (`whoosh()`) |
+| `boing.flac` | effect | original, synthesised (`boing()`) |
+| `tada.flac` | effect | original, synthesised (`tada()`) |
+| `soft_pads.flac` | background bed (loop) | original, synthesised (`soft_pads()`) |
+| `lofi_beat.flac` | background bed (loop) | original, synthesised (`lofi_beat()`) |
+| `rain.flac` | background bed (loop) | original, synthesised (`rain()`) |
+
+When adding a sound from elsewhere, it must be CC0 or licensed for commercial use. Add a row
+with its source URL, author and licence.
+
+## Audio processing
+
+The voice clean-up and effects (`app/src/main/java/app/voicespace/audio/dsp/`) are written for
+this project in Kotlin. No GPL/LGPL code (e.g. TarsosDSP, SoundTouch) is included. The
+K-weighting filter coefficients come from the public ITU-R BS.1770-4 recommendation.
+
+## Libraries
+
+Third-party libraries (AndroidX, Media3, Supabase-kt, Ktor, Coil, Hilt, kotlinx) are
+Apache 2.0 licensed. Google Play's "open source licences" screen can be added in phase 8.

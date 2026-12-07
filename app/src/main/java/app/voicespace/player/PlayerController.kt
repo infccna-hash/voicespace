@@ -40,7 +40,16 @@ data class PlayerUi(
     val durationMs: Long = 0,
     val speed: Float = 1f,
     val error: String? = null,
-)
+    /** Drives the post's visual; loaded in the background when playback starts. */
+    val envelope: app.voicespace.audio.VisualEnvelope? = null,
+    /** When [positionMs] was sampled (SystemClock.elapsedRealtime), for smooth 60 fps visuals. */
+    val positionSampledAt: Long = 0,
+) {
+    /** Playback position now, extrapolated between the 5-per-second position updates. */
+    fun livePositionMs(nowMs: Long = android.os.SystemClock.elapsedRealtime()): Long =
+        if (!isPlaying) positionMs
+        else (positionMs + ((nowMs - positionSampledAt) * speed).toLong()).coerceAtMost(durationMs.coerceAtLeast(positionMs))
+}
 
 /**
  * App-wide entry point to playback. Talks to [PlaybackService] through a MediaController,
@@ -87,6 +96,7 @@ class PlayerController @Inject constructor(
                 isPlaying = p.isPlaying,
                 isLoading = p.playbackState == Player.STATE_BUFFERING,
                 positionMs = p.currentPosition.coerceAtLeast(0),
+                positionSampledAt = android.os.SystemClock.elapsedRealtime(),
                 durationMs = p.duration.takeIf { d -> d > 0 } ?: it.post?.durationMs ?: 0,
                 speed = p.playbackParameters.speed,
             )
@@ -100,7 +110,9 @@ class PlayerController @Inject constructor(
         if (ticker?.isActive == true) return
         ticker = scope.launch {
             while (isActive) {
-                _ui.update { it.copy(positionMs = p.currentPosition.coerceAtLeast(0)) }
+                _ui.update {
+                    it.copy(positionMs = p.currentPosition.coerceAtLeast(0), positionSampledAt = android.os.SystemClock.elapsedRealtime())
+                }
                 delay(200)
             }
         }
@@ -111,6 +123,12 @@ class PlayerController @Inject constructor(
         val current = _ui.value.post
         if (current?.id == post.id && _ui.value.error == null) { toggle(); return }
         _ui.value = PlayerUi(post = post, isLoading = true, durationMs = post.durationMs, speed = _ui.value.speed)
+        scope.launch {
+            // The visual can start without it; it just stays calm until the envelope arrives.
+            safeCall { posts.envelope(post.id) }.onSuccess { env ->
+                _ui.update { if (it.post?.id == post.id) it.copy(envelope = env) else it }
+            }
+        }
         scope.launch {
             safeCall {
                 val url = posts.audioUrl(post.audioPath)
@@ -133,7 +151,7 @@ class PlayerController @Inject constructor(
 
     fun seekTo(ms: Long) = withController { c ->
         c.seekTo(ms)
-        _ui.update { it.copy(positionMs = ms) }
+        _ui.update { it.copy(positionMs = ms, positionSampledAt = android.os.SystemClock.elapsedRealtime()) }
     }
 
     /** 1x → 1.5x → 2x → 1x. */

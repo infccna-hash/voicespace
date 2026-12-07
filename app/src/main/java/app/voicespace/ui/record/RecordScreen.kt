@@ -10,6 +10,25 @@ import androidx.compose.material3.TextButton
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import app.voicespace.audio.Sound
+import app.voicespace.audio.dsp.VoiceEffect
+import app.voicespace.ui.visual.VisualPalette
+import app.voicespace.ui.visual.VisualStyle
+import app.voicespace.ui.visual.VoiceVisual
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -221,8 +240,8 @@ private fun ReviewPanel(ui: RecordUi, vm: RecordViewModel) {
     val clip = ui.clipMs.coerceAtLeast(1)
     val previewing = ui.previewPositionMs != null
     Column(Modifier.fillMaxWidth()) {
-        Text("Trim", style = MaterialTheme.typography.titleSmall)
-        Spacer(Modifier.height(8.dp))
+        // ── Trim
+        SectionTitle("Trim")
         Box(Modifier.fillMaxWidth().height(64.dp)) {
             // Bars outside the kept range are dimmed; the played part of a preview is highlighted.
             val keepStart = ui.trimStartMs.toFloat() / clip
@@ -232,7 +251,7 @@ private fun ReviewPanel(ui: RecordUi, vm: RecordViewModel) {
                     val at = (i + 0.5f) / ui.waveform.size
                     if (at < keepStart || at > keepEnd) v * 0.35f else v
                 },
-                progress = (ui.previewPositionMs ?: 0L).toFloat() / clip,
+                progress = ui.previewPositionMs?.let { (ui.trimStartMs + it).toFloat() / clip } ?: 0f,
                 playedColor = MaterialTheme.colorScheme.primary,
                 idleColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
                 modifier = Modifier.fillMaxSize(),
@@ -255,9 +274,11 @@ private fun ReviewPanel(ui: RecordUi, vm: RecordViewModel) {
         if (ui.trimmedMs < PostRepository.MIN_DURATION_MS) {
             Text("Keep at least 1 second.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
-        Spacer(Modifier.height(16.dp))
+
+        // ── Preview (with everything applied)
+        Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(onClick = vm::togglePreview, enabled = !busy, modifier = Modifier.weight(1f)) {
+            OutlinedButton(onClick = vm::togglePreview, enabled = !busy && !ui.rendering, modifier = Modifier.weight(1f)) {
                 Icon(if (previewing) Icons.Filled.Pause else Icons.Filled.PlayArrow, null)
                 Text(if (previewing) " Stop" else " Preview")
             }
@@ -266,14 +287,145 @@ private fun ReviewPanel(ui: RecordUi, vm: RecordViewModel) {
                 Text(" Re-record")
             }
         }
-        Spacer(Modifier.height(16.dp))
-        PrimaryButton("Publish", vm::publish, enabled = ui.canPublish, loading = busy)
+        if (ui.rendering) {
+            LinearProgressIndicator(
+                progress = { ui.renderProgress },
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            )
+            Text("Applying…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+
+        // ── Look: live preview of the visual
+        Spacer(Modifier.height(20.dp))
+        SectionTitle("Look")
+        val env = ui.envelope
+        VoiceVisual(
+            style = ui.style,
+            palette = ui.palette,
+            levels = {
+                val pos = ui.previewPositionMs
+                if (pos != null && env != null) env.at(pos) else demoLevels()
+            },
+            progress = { ui.previewPositionMs?.let { it.toFloat() / ui.trimmedMs.coerceAtLeast(1) } ?: 0f },
+            waveform = ui.waveform,
+            modifier = Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(20.dp)),
+        )
         Text(
-            "Only the trimmed clip is uploaded. The raw recording never leaves your phone.",
+            if (previewing) "This is what listeners will see." else "Tap Preview to see it move with your voice.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        Spacer(Modifier.height(8.dp))
+        ChipRow(VisualStyle.entries, selected = ui.style, label = { it.label }, onSelect = vm::setStyle, enabled = !busy)
+        Spacer(Modifier.height(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+            VisualPalette.entries.forEach { p ->
+                val selected = p == ui.palette
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(p.primary, p.accent)))
+                        .border(if (selected) 3.dp else 0.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                        .clickable(enabled = !busy) { vm.setPalette(p) }
+                        .semantics { contentDescription = "${p.label} colours" + if (selected) ", selected" else "" },
+                )
+            }
+        }
+
+        // ── Sound
+        Spacer(Modifier.height(20.dp))
+        SectionTitle("Sound")
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f)) {
+                Text("Clean up", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    "Removes background noise and rumble, and evens out the volume.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(checked = ui.audio.cleanUp, onCheckedChange = vm::setCleanUp, enabled = !busy)
+        }
+        Spacer(Modifier.height(8.dp))
+        Text("Voice effect", style = MaterialTheme.typography.bodyLarge)
+        ChipRow(VoiceEffect.entries, selected = ui.audio.effect, label = { it.label }, onSelect = vm::setEffect, enabled = !busy)
+        if (ui.audio.effect == VoiceEffect.ANONYMOUS) {
+            Text(
+                "Anonymous makes your voice harder to recognise, but it can't guarantee nobody will know it's you. " +
+                    "What you say can still identify you.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.tertiary,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+
+        // ── Sound effects
+        Spacer(Modifier.height(16.dp))
+        Text("Sound effects", style = MaterialTheme.typography.bodyLarge)
+        Text(
+            if (previewing) "Tap one to drop it in right now." else "Tap one to add it at the start, or tap while previewing to place it.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
+            Sound.effects.forEach { snd ->
+                AssistChip(onClick = { vm.addSound(snd) }, label = { Text("${snd.emoji} ${snd.label}") }, enabled = !busy)
+            }
+        }
+        ui.audio.sounds.forEachIndexed { i, placed ->
+            val snd = Sound.from(placed.soundKey) ?: return@forEachIndexed
+            InputChip(
+                selected = false,
+                onClick = { vm.removeSound(i) },
+                label = { Text("${snd.emoji} ${snd.label} at ${Formatters.duration(placed.atMs)}") },
+                trailingIcon = { Icon(Icons.Filled.Close, "Remove ${snd.label}", Modifier.size(18.dp)) },
+                enabled = !busy,
+            )
+        }
+
+        // ── Background
+        Spacer(Modifier.height(12.dp))
+        Text("Background", style = MaterialTheme.typography.bodyLarge)
+        val bed = ui.audio.bed?.let { Sound.from(it.soundKey) }
+        ChipRow(listOf<Sound?>(null) + Sound.beds, selected = bed, label = { it?.let { b -> "${b.emoji} ${b.label}" } ?: "None" },
+            onSelect = vm::setBed, enabled = !busy)
+        ui.audio.bed?.let { b ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Volume", style = MaterialTheme.typography.bodySmall)
+                Slider(value = b.volume, onValueChange = vm::setBedVolume, valueRange = 0f..0.6f, enabled = !busy,
+                    modifier = Modifier.weight(1f).padding(start = 12.dp))
+            }
+        }
+
+        Spacer(Modifier.height(20.dp))
+        PrimaryButton("Publish", vm::publish, enabled = ui.canPublish && !ui.rendering, loading = busy)
+        Text(
+            "Effects are applied on your phone. Only the finished clip is uploaded; the raw recording never leaves your phone.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         )
     }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
+}
+
+@Composable
+private fun <T> ChipRow(items: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, enabled: Boolean) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
+        items.forEach { item ->
+            FilterChip(selected = item == selected, onClick = { onSelect(item) }, label = { Text(label(item)) }, enabled = enabled)
+        }
+    }
+}
+
+/** Gentle fake levels so the style can be judged before previewing. */
+private fun demoLevels(): app.voicespace.audio.VisualEnvelope.Levels {
+    val t = System.nanoTime() / 1e9
+    fun w(speed: Double, phase: Double) = (0.45 + 0.3 * kotlin.math.sin(t * speed + phase)).toFloat()
+    return app.voicespace.audio.VisualEnvelope.Levels(w(2.1, 0.0), w(1.3, 1.0), w(2.9, 2.0), w(4.1, 3.0))
 }

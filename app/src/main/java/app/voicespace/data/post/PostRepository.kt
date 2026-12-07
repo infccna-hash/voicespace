@@ -1,12 +1,15 @@
 package app.voicespace.data.post
 
+import app.voicespace.audio.VisualEnvelope
 import app.voicespace.data.NewPost
 import app.voicespace.data.Post
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.storage.storage
 import io.ktor.http.ContentType
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -50,7 +53,10 @@ class PostRepository @Inject constructor(private val supabase: SupabaseClient) {
         audio: ByteArray,
         durationMs: Long,
         waveform: List<Float>,
-        envelope: List<Float>,
+        envelope: VisualEnvelope,
+        effect: String,
+        visualStyle: String,
+        visualPalette: String,
     ): Post {
         val id = UUID.randomUUID().toString()
         val path = "$userId/$id.m4a"
@@ -61,7 +67,10 @@ class PostRepository @Inject constructor(private val supabase: SupabaseClient) {
         }
         try {
             supabase.from("posts").insert(
-                NewPost(id, communityId, userId, title?.trim()?.ifBlank { null }, path, durationMs, waveform, envelope),
+                NewPost(
+                    id, communityId, userId, title?.trim()?.ifBlank { null }, path, durationMs, waveform, envelope,
+                    effect, visualStyle, visualPalette,
+                ),
             )
         } catch (e: Exception) {
             runCatching { bucket.delete(path) }
@@ -69,6 +78,14 @@ class PostRepository @Inject constructor(private val supabase: SupabaseClient) {
         }
         return supabase.from("post_feed").select { filter { eq("id", id) } }.decodeSingle()
     }
+
+    /** The loudness/band curve that drives a post's visual; fetched only when it plays. */
+    suspend fun envelope(postId: String): VisualEnvelope? =
+        supabase.from("posts").select(Columns.list("envelope")) { filter { eq("id", postId) } }
+            .decodeSingleOrNull<EnvelopeRow>()?.envelope
+
+    @Serializable
+    private data class EnvelopeRow(val envelope: VisualEnvelope? = null)
 
     suspend fun delete(post: Post) {
         supabase.from("posts").delete { filter { eq("id", post.id) } }

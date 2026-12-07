@@ -120,6 +120,9 @@ data class Post(
     @SerialName("community_icon_url") val communityIconUrl: String? = null,
     val reactions: Int = 0,
     val comments: Int = 0,
+    val effect: String? = null,
+    @SerialName("visual_style") val visualStyle: String = "minimal",
+    @SerialName("visual_palette") val visualPalette: String = "default",
 )
 
 @Serializable
@@ -131,5 +134,8 @@ data class NewPost(
     @SerialName("audio_path") val audioPath: String,
     @SerialName("duration_ms") val durationMs: Long,
     val waveform: List<Float>,
-    val envelope: List<Float>,
+    val envelope: app.voicespace.audio.VisualEnvelope,
+    val effect: String,
+    @SerialName("visual_style") val visualStyle: String,
+    @SerialName("visual_palette") val visualPalette: String,
 )

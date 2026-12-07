@@ -245,5 +245,24 @@ select pg_temp.check(not exists (select 1 from public.communities where id = '10
 select pg_temp.check((select count(*) from public.communities where owner_id is null)::text = current_setting('test.starters'),
                      'ownerless starter communities untouched');
 
+-- ── effects and visuals (migration 07)
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+insert into public.posts (id, community_id, author_id, audio_path, duration_ms, effect, visual_style, visual_palette, envelope)
+values ('20000000-0000-0000-0000-000000000003', '10000000-0000-0000-0000-000000000001', auth.uid(),
+        '00000000-0000-0000-0000-00000000000c/p3.m4a', 3000, 'anonymous', 'aurora', 'ocean',
+        '{"v":1,"fps":30,"rms":[1,2],"low":[1,2],"mid":[1,2],"high":[1,2]}');
+select pg_temp.check((select visual_style || '/' || visual_palette || '/' || effect from public.post_feed
+                      where id = '20000000-0000-0000-0000-000000000003') = 'aurora/ocean/anonymous',
+                     'post_feed exposes style, palette and effect');
+select pg_temp.must_fail($$insert into public.posts (community_id, author_id, audio_path, duration_ms, effect)
+                           values ('10000000-0000-0000-0000-000000000001', auth.uid(), auth.uid() || '/x.m4a', 3000, 'chipmunk')$$,
+                         'unknown effect rejected');
+select pg_temp.must_fail($$insert into public.posts (community_id, author_id, audio_path, duration_ms, visual_palette)
+                           values ('10000000-0000-0000-0000-000000000001', auth.uid(), auth.uid() || '/x.m4a', 3000, 'plaid')$$,
+                         'unknown palette rejected');
+select pg_temp.must_fail($$insert into public.posts (community_id, author_id, audio_path, duration_ms, envelope)
+                           values ('10000000-0000-0000-0000-000000000001', auth.uid(), auth.uid() || '/x.m4a', 3000, '[1,2,3]')$$,
+                         'envelope must be an object');
+
 \echo ALL RLS TESTS PASSED
 rollback;

@@ -49,9 +49,9 @@ class AudioMathTest {
     }
 
     @Test
-    fun `envelope has 20 frames per second and covers the tail`() {
-        assertEquals(20, AudioMath.envelope(sine(1000, 0.5)).size)
-        assertEquals(21, AudioMath.envelope(sine(1010, 0.5)).size)
+    fun `envelope has 30 frames per second and covers the tail`() {
+        assertEquals(30, AudioMath.envelope(sine(1000, 0.5)).size)
+        assertEquals(31, AudioMath.envelope(sine(1010, 0.5)).size)
         val env = AudioMath.envelope(sine(2000, 0.5))
         assertTrue(env.all { it in 0f..1f })
         assertTrue(AudioMath.envelope(ShortArray(0)).isEmpty())
@@ -75,5 +75,31 @@ class AudioMathTest {
         assertEquals(pcm.size, AudioMath.trim(pcm, -500, 99_000).size)
         assertEquals(0, AudioMath.trim(pcm, 2500, 1000).size)
         assertArrayEquals(ShortArray(0), AudioMath.trim(ShortArray(0), 0, 1000))
+    }
+
+    @Test
+    fun `visual envelope separates bass from treble`() {
+        val bassThenTreble = FloatArray(48_000) { i ->
+            val hz = if (i < 24_000) 100.0 else 6000.0
+            (0.5 * sin(2 * PI * hz * i / 48_000)).toFloat()
+        }
+        val env = AudioMath.visualEnvelope(bassThenTreble)
+        assertEquals(30, env.fps)
+        assertEquals(30, env.rms.size)
+        listOf(env.low, env.mid, env.high).forEach { assertEquals(30, it.size) }
+        assertTrue(env.low.take(10).average() > env.low.takeLast(10).average() * 5)
+        assertTrue(env.high.takeLast(10).average() > env.high.take(10).average() * 5)
+        assertTrue((env.rms + env.low + env.mid + env.high).all { it in 0..100 })
+    }
+
+    @Test
+    fun `visual envelope interpolates between frames`() {
+        val env = VisualEnvelope(fps = 10, rms = listOf(0, 100), low = listOf(0, 50), mid = listOf(), high = listOf(100, 100))
+        val half = env.at(50)
+        assertEquals(0.5f, half.level, 0.001f)
+        assertEquals(0.25f, half.low, 0.001f)
+        assertEquals(0f, half.mid, 0f)
+        assertEquals(1f, env.at(5_000).level, 0f)   // past the end: last frame
+        assertEquals(VisualEnvelope.Levels.SILENT, VisualEnvelope().at(100))
     }
 }
