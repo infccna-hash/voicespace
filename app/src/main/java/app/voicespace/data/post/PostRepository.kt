@@ -27,6 +27,8 @@ sealed interface Feed {
     data object Following : Feed
     /** Picked for you by the algorithm (migration 09). Paged by excluding what's already loaded. */
     data object ForYou : Feed
+    /** Everything one person has posted, newest first. */
+    data class User(val userId: String) : Feed
 }
 
 /** What a listener did with a post; feeds the For You algorithm. */
@@ -37,7 +39,15 @@ class PostRepository @Inject constructor(private val supabase: SupabaseClient) {
 
     /** One page of a feed. RLS on posts decides visibility; see migration 06_feeds. */
     suspend fun feed(feed: Feed, limit: Int = PAGE_SIZE, offset: Int = 0, loaded: List<String> = emptyList()): List<Post> {
+        if (feed is Feed.User) {
+            return supabase.from("post_feed").select {
+                filter { eq("author_id", feed.userId) }
+                order("created_at", io.github.jan.supabase.postgrest.query.Order.DESCENDING)
+                range(offset.toLong(), (offset + limit - 1).toLong())
+            }.decodeList()
+        }
         val (fn, params) = when (feed) {
+            is Feed.User -> error("handled above")
             Feed.ForYou -> "for_you" to buildJsonObject {
                 put("lim", limit)
                 put("exclude", kotlinx.serialization.json.JsonArray(loaded.map { kotlinx.serialization.json.JsonPrimitive(it) }))

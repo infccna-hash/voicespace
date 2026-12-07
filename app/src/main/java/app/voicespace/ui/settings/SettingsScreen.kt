@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.DeleteForever
@@ -56,12 +58,16 @@ data class SettingsUi(
     val error: String? = null,
     val personalised: Boolean = true,
     val message: String? = null,
+    val blocked: List<app.voicespace.data.ProfileSummary> = emptyList(),
+    val muted: List<app.voicespace.data.Community> = emptyList(),
 )
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val auth: AuthRepository,
     private val posts: PostRepository,
+    private val social: app.voicespace.data.social.SocialRepository,
+    private val communities: app.voicespace.data.community.CommunityRepository,
     supabase: SupabaseClient,
 ) : ViewModel() {
     private val _ui = MutableStateFlow(SettingsUi(email = supabase.auth.currentUserOrNull()?.email))
@@ -71,6 +77,26 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             safeCall { posts.personalised(auth.requireUserId()) }.onSuccess { on -> _ui.update { it.copy(personalised = on) } }
         }
+        loadSafety()
+    }
+
+    private fun loadSafety() = viewModelScope.launch {
+        safeCall {
+            val me = auth.requireUserId()
+            val blocked = social.blockedUsers(me)
+            val muted = social.mutedCommunities(me).mapNotNull { id -> runCatching { communities.get(id) }.getOrNull() }
+            blocked to muted
+        }.onSuccess { (b, m) -> _ui.update { it.copy(blocked = b, muted = m) } }
+    }
+
+    fun unblock(userId: String) {
+        _ui.update { s -> s.copy(blocked = s.blocked.filterNot { it.id == userId }) }
+        viewModelScope.launch { safeCall { social.unblock(auth.requireUserId(), userId) }.onFailure { loadSafety() } }
+    }
+
+    fun unmute(communityId: String) {
+        _ui.update { s -> s.copy(muted = s.muted.filterNot { it.id == communityId }) }
+        viewModelScope.launch { safeCall { social.setCommunityMuted(auth.requireUserId(), communityId, false) }.onFailure { loadSafety() } }
     }
 
     fun setPersonalised(on: Boolean) {
@@ -150,6 +176,34 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()) 
                 modifier = Modifier.clickable(enabled = !ui.busy) { confirmReset = true },
             )
             ui.message?.let { Text(it, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            SectionTitle("Privacy & safety")
+            ListItem(
+                headlineContent = { Text("Blocked accounts") },
+                supportingContent = { Text(if (ui.blocked.isEmpty()) "Nobody. Block someone from their profile or a post's ⋮ menu." else "${ui.blocked.size} blocked") },
+                leadingContent = { Icon(Icons.Outlined.Block, null) },
+            )
+            ui.blocked.forEach { b ->
+                ListItem(
+                    headlineContent = { Text("@${b.handle ?: "deleted account"}") },
+                    leadingContent = { app.voicespace.ui.common.Avatar(b.avatarUrl, b.handle, 32.dp) },
+                    trailingContent = { TextButton(onClick = { vm.unblock(b.id) }) { Text("Unblock") } },
+                    modifier = Modifier.padding(start = 24.dp),
+                )
+            }
+            ListItem(
+                headlineContent = { Text("Muted communities") },
+                supportingContent = { Text(if (ui.muted.isEmpty()) "None. Muted communities don't appear in For You." else "Hidden from For You") },
+                leadingContent = { Icon(Icons.AutoMirrored.Outlined.VolumeOff, null) },
+            )
+            ui.muted.forEach { c ->
+                ListItem(
+                    headlineContent = { Text(c.name) },
+                    leadingContent = { app.voicespace.ui.common.CommunityIcon(c.iconUrl, c.name, 32.dp) },
+                    trailingContent = { TextButton(onClick = { vm.unmute(c.id) }) { Text("Unmute") } },
+                    modifier = Modifier.padding(start = 24.dp),
+                )
+            }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             ListItem(
                 headlineContent = { Text("Delete account") },

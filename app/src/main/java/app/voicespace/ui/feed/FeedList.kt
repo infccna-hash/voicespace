@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +41,10 @@ data class FeedActions(
     val onOpenCommunity: ((String) -> Unit)?,
     /** The player ran out of posts in this feed. */
     val onQueueEnd: () -> Unit = onLoadMore,
+    /** Take a post out of this feed (not interested, muted community). */
+    val onHide: (Post) -> Unit = {},
+    /** Take everything by this author out of this feed (blocked). */
+    val onHideAuthor: (String) -> Unit = {},
 )
 
 /**
@@ -57,6 +62,22 @@ fun FeedList(
     modifier: Modifier = Modifier,
     header: (LazyListScope.() -> Unit)? = null,
 ) {
+    var sheetPost by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Post?>(null) }
+    var reportPost by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Post?>(null) }
+    var blockPost by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Post?>(null) }
+    val safety: app.voicespace.ui.social.SafetyViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+    app.voicespace.ui.social.SafetyToasts(safety)
+    sheetPost?.let { app.voicespace.ui.social.PostSheet(it, onDismiss = { sheetPost = null }, onOpenUser = actions.onOpenAuthor) }
+    reportPost?.let {
+        app.voicespace.ui.social.ReportDialog(app.voicespace.data.social.ReportTarget.POST, it.id, "this post", onDone = { reportPost = null }, vm = safety)
+    }
+    blockPost?.let { p ->
+        app.voicespace.ui.social.BlockDialog(p.authorId, p.authorHandle, vm = safety, onDone = { done ->
+            blockPost = null
+            if (done) actions.onHideAuthor(p.authorId)
+        })
+    }
+
     val list = rememberLazyListState()
     val nearEnd by remember {
         derivedStateOf {
@@ -95,6 +116,9 @@ fun FeedList(
                         onOpenCommunity = actions.onOpenCommunity,
                         onOpenAuthor = actions.onOpenAuthor,
                         onDelete = { actions.onDelete(post) },
+                        onOpenSheet = { sheetPost = post },
+                        onReport = { reportPost = post },
+                        onBlock = { blockPost = post },
                     )
                 }
                 if (ui.loadingMore) item {

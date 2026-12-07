@@ -24,6 +24,10 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.automirrored.outlined.Comment
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Delete
@@ -130,6 +134,11 @@ fun ReelFeed(
             .collect { actions.onQueueEnd() }
     }
 
+    var sheetPost by remember { mutableStateOf<Post?>(null) }
+    val safety: app.voicespace.ui.social.SafetyViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+    app.voicespace.ui.social.SafetyToasts(safety)
+    sheetPost?.let { p -> app.voicespace.ui.social.PostSheet(p, onDismiss = { sheetPost = null }, onOpenUser = actions.onOpenAuthor) }
+
     Box(modifier.fillMaxSize().background(VisualPalette.DEFAULT.backgroundTop)) {
         when {
             posts.isEmpty() && ui.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
@@ -143,6 +152,8 @@ fun ReelFeed(
                     val post = posts[page]
                     ReelPage(
                         onPlay = { player.playQueue(queueKey, posts, page) },
+                        onOpenSheet = { sheetPost = post },
+                        safety = safety,
                         post = post,
                         player = player,
                         playerUi = playerUi,
@@ -158,6 +169,8 @@ fun ReelFeed(
 @Composable
 private fun ReelPage(
     onPlay: () -> Unit,
+    onOpenSheet: () -> Unit,
+    safety: app.voicespace.ui.social.SafetyViewModel,
     post: Post,
     player: PlayerController,
     playerUi: PlayerUi,
@@ -170,6 +183,8 @@ private fun ReelPage(
     var seeking by remember { mutableStateOf<Float?>(null) }
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var reporting by remember { mutableStateOf(false) }
+    var blocking by remember { mutableStateOf(false) }
 
     Box(
         Modifier.fillMaxSize().clickable(
@@ -217,20 +232,41 @@ private fun ReelPage(
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             Box(Modifier.clickable { actions.onOpenAuthor(post.authorId) }) { Avatar(post.authorAvatarUrl, handle, 48.dp) }
-            Counter(Icons.Outlined.FavoriteBorder, post.reactions, "reactions")
-            Counter(Icons.AutoMirrored.Outlined.Comment, post.comments, "comments")
+            Counter(Icons.Outlined.FavoriteBorder, post.reactions, "reactions", onOpenSheet)
+            Counter(Icons.AutoMirrored.Outlined.Comment, post.comments, "voice comments", onOpenSheet)
             TextButton(onClick = player::cycleSpeed, enabled = isCurrent) {
                 val speed = if (isCurrent) playerUi.speed else 1f
                 Text(if (speed % 1f == 0f) "${speed.toInt()}x" else "${speed}x", color = Color.White, fontWeight = FontWeight.Bold)
             }
-            if (isMine) Box {
+            Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More options", tint = Color.White) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(
+                    if (isMine) DropdownMenuItem(
                         text = { Text("Delete post") },
                         leadingIcon = { Icon(Icons.Outlined.Delete, null) },
                         onClick = { menu = false; confirmDelete = true },
-                    )
+                    ) else {
+                        DropdownMenuItem(
+                            text = { Text("Not interested") },
+                            leadingIcon = { Icon(Icons.Outlined.VisibilityOff, null) },
+                            onClick = { menu = false; safety.notInterested(post.id) { actions.onHide(post) } },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Mute ${post.communityName ?: "community"}") },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Outlined.VolumeOff, null) },
+                            onClick = { menu = false; safety.muteCommunity(post.communityId, post.communityName) { actions.onHide(post) } },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Report post") },
+                            leadingIcon = { Icon(Icons.Outlined.Flag, null) },
+                            onClick = { menu = false; reporting = true },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Block @$handle") },
+                            leadingIcon = { Icon(Icons.Outlined.Block, null) },
+                            onClick = { menu = false; blocking = true },
+                        )
+                    }
                 }
             }
         }
@@ -292,6 +328,14 @@ private fun ReelPage(
         }
     }
 
+    if (reporting) app.voicespace.ui.social.ReportDialog(
+        app.voicespace.data.social.ReportTarget.POST, post.id, "this post", onDone = { reporting = false }, vm = safety,
+    )
+    if (blocking) app.voicespace.ui.social.BlockDialog(post.authorId, post.authorHandle, vm = safety, onDone = { done ->
+        blocking = false
+        if (done) actions.onHideAuthor(post.authorId)
+    })
+
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
@@ -304,8 +348,11 @@ private fun ReelPage(
 }
 
 @Composable
-private fun Counter(icon: androidx.compose.ui.graphics.vector.ImageVector, count: Int, what: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+private fun Counter(icon: androidx.compose.ui.graphics.vector.ImageVector, count: Int, what: String, onClick: () -> Unit) {
+    Column(
+        Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Open $what", onClick = onClick).padding(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Icon(icon, "$count $what", tint = Color.White, modifier = Modifier.size(30.dp))
         Text(if (count > 0) "$count" else "", color = Color.White, fontSize = 12.sp)
     }

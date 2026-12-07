@@ -65,5 +65,7 @@ class FeedPager(
     /** For feeds that refill themselves (For You): allow another try after reaching the end. */
     fun retryEnd() = _ui.update { it.copy(endReached = false) }
 
+    fun removeAuthor(authorId: String) = _ui.update { s -> s.copy(posts = s.posts.filterNot { it.authorId == authorId }) }
+
     fun remove(postId: String) = _ui.update { s -> s.copy(posts = s.posts.filterNot { it.id == postId }) }
 }

@@ -144,6 +144,7 @@ fun MainScaffold() {
                     onEdit = { nav.navigate(EditProfileRoute) },
                     onSettings = { nav.navigate(SettingsRoute) },
                     onBack = null,
+                    onOpenUser = openUser,
                 )
             }
             composable<UserProfileRoute> { entry ->
@@ -153,6 +154,7 @@ fun MainScaffold() {
                     onEdit = { nav.navigate(EditProfileRoute) },
                     onSettings = { nav.navigate(SettingsRoute) },
                     onBack = { nav.popBackStack() },
+                    onOpenUser = openUser,
                 )
             }
             composable<CommunityRoute> {

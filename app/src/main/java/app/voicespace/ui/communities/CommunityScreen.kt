@@ -112,6 +112,8 @@ class CommunityViewModel @Inject constructor(
         },
         onOpenAuthor = onOpenUser,
         onOpenCommunity = null, // already here
+        onHide = { feed.remove(it.id) },
+        onHideAuthor = feed::removeAuthor,
     )
 
     fun load() = viewModelScope.launch {

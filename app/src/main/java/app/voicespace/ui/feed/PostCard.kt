@@ -1,5 +1,9 @@
 package app.voicespace.ui.feed
 
+import androidx.compose.ui.draw.clip
+
+import androidx.compose.foundation.shape.RoundedCornerShape
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,6 +66,9 @@ fun PostCard(
     onOpenAuthor: (String) -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenSheet: () -> Unit = {},
+    onReport: () -> Unit = {},
+    onBlock: () -> Unit = {},
 ) {
     val isCurrent = player.post?.id == post.id
     val duration = if (isCurrent && player.durationMs > 0) player.durationMs else post.durationMs
@@ -106,15 +113,16 @@ fun PostCard(
                         )
                     }
                 }
-                if (isMine) {
-                    Box {
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Post options") }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Delete post") },
-                                leadingIcon = { Icon(Icons.Outlined.Delete, null) },
-                                onClick = { menu = false; confirmDelete = true },
-                            )
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Post options") }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        if (isMine) DropdownMenuItem(
+                            text = { Text("Delete post") },
+                            leadingIcon = { Icon(Icons.Outlined.Delete, null) },
+                            onClick = { menu = false; confirmDelete = true },
+                        ) else {
+                            DropdownMenuItem(text = { Text("Report post") }, onClick = { menu = false; onReport() })
+                            DropdownMenuItem(text = { Text("Block @${post.authorHandle ?: "user"}") }, onClick = { menu = false; onBlock() })
                         }
                     }
                 }
@@ -152,7 +160,11 @@ fun PostCard(
             }
 
             Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Open reactions and voice comments", onClick = onOpenSheet)
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Count(Icons.Outlined.EmojiEmotions, post.reactions, "reactions")
                 Count(Icons.Outlined.ChatBubbleOutline, post.comments, "comments")
             }

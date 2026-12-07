@@ -94,6 +94,8 @@ class HomeViewModel @Inject constructor(
         onOpenAuthor = onOpenUser,
         onOpenCommunity = onOpenCommunity,
         onQueueEnd = if (pager === forYou) ({ forYou.retryEnd(); forYou.loadMore() }) else pager::loadMore,
+        onHide = { post -> listOf(forYou, following, communityFeed).forEach { it.remove(post.id) } },
+        onHideAuthor = { id -> listOf(forYou, following, communityFeed).forEach { it.removeAuthor(id) } },
     )
 }
 
