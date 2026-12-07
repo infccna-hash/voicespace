@@ -33,9 +33,10 @@ end $$;
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-00000000000a', 'a@test'),
   ('00000000-0000-0000-0000-00000000000b', 'b@test'),
-  ('00000000-0000-0000-0000-00000000000c', 'c@test');
+  ('00000000-0000-0000-0000-00000000000c', 'c@test'),
+  ('00000000-0000-0000-0000-00000000000d', 'd@test');
 
-select pg_temp.check((select count(*) = 3 from public.profiles
+select pg_temp.check((select count(*) = 4 from public.profiles
                       where id::text like '00000000-0000-0000-0000-00000000000%'), 'profile row auto-created');
 
 -- ── age gate
@@ -180,6 +181,18 @@ select pg_temp.check((select owner_id from public.communities where id = '100000
                      = '00000000-0000-0000-0000-00000000000c', 'ownership passes on owner deletion');
 select pg_temp.check(not exists (select 1 from public.posts where author_id = '00000000-0000-0000-0000-00000000000a'),
                      'deleted user''s posts removed');
+
+-- ── a community nobody can inherit is removed with its owner; starter communities stay
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000d');
+insert into public.communities (id, name, category, owner_id)
+values ('10000000-0000-0000-0000-000000000009', 'Solo Club', 'tech', auth.uid());
+select pg_temp.as_admin();
+select set_config('test.starters', (select count(*) from public.communities where owner_id is null)::text, true);
+delete from auth.users where id = '00000000-0000-0000-0000-00000000000d';
+select pg_temp.check(not exists (select 1 from public.communities where id = '10000000-0000-0000-0000-000000000009'),
+                     'abandoned community removed with its owner');
+select pg_temp.check((select count(*) from public.communities where owner_id is null)::text = current_setting('test.starters'),
+                     'ownerless starter communities untouched');
 
 \echo ALL RLS TESTS PASSED
 rollback;
