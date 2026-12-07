@@ -47,7 +47,7 @@ class FeedPager(
         if (s.loading || s.loadingMore || s.endReached || s.error != null) return
         _ui.update { it.copy(loadingMore = true) }
         job = scope.launch {
-            safeCall { repo.feed(feed(), offset = s.posts.size) }
+            safeCall { repo.feed(feed(), offset = s.posts.size, loaded = s.posts.map { it.id }) }
                 .onSuccess { page ->
                     _ui.update { cur ->
                         val known = cur.posts.mapTo(HashSet()) { it.id }
@@ -61,6 +61,9 @@ class FeedPager(
                 .onFailure { e -> _ui.update { it.copy(loadingMore = false, error = e.userMessage()) } }
         }
     }
+
+    /** For feeds that refill themselves (For You): allow another try after reaching the end. */
+    fun retryEnd() = _ui.update { it.copy(endReached = false) }
 
     fun remove(postId: String) = _ui.update { s -> s.copy(posts = s.posts.filterNot { it.id == postId }) }
 }

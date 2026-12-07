@@ -138,4 +138,6 @@ data class NewPost(
     val effect: String,
     @SerialName("visual_style") val visualStyle: String,
     @SerialName("visual_palette") val visualPalette: String,
+    /** pgvector literal, e.g. "[0.1,-0.4,...]"; see SoundFeatures. */
+    @SerialName("sound_features") val soundFeatures: String? = null,
 )

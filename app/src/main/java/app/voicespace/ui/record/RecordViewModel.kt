@@ -334,6 +334,8 @@ class RecordViewModel @Inject constructor(
                     val env = if (s.audio.mix.solo == null) _ui.value.envelope else null
                     AudioMath.waveform(part) to (env ?: AudioMath.visualEnvelope(out))
                 }
+                // The sound fingerprint the For You algorithm matches against listeners' taste.
+                val fingerprint = withContext(Dispatchers.Default) { app.voicespace.audio.SoundFeatures.compute(out, s.audio) }
                 AacEncoder.encode(part, file)
                 val bytes = withContext(Dispatchers.IO) { file.readBytes() }
                 posts.publish(
@@ -347,6 +349,7 @@ class RecordViewModel @Inject constructor(
                     effect = s.audio.effect.key,
                     visualStyle = s.style.key,
                     visualPalette = s.palette.key,
+                    soundFeatures = fingerprint,
                 )
             }.onSuccess { post ->
                 pcm = ShortArray(0)

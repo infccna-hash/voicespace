@@ -271,5 +271,46 @@ select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
 select pg_temp.check((select visual_style from public.post_feed where id = '20000000-0000-0000-0000-000000000003') = 'rift',
                      'rift visual style accepted');
 
+-- ── For You (migration 09). User e is new here (d was deleted by an earlier test).
+select pg_temp.as_admin();
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-00000000000e', 'e@test');
+insert into public.community_members (community_id, user_id) values ('10000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000e');
+insert into public.posts (id, community_id, author_id, audio_path, duration_ms, moderation_status, sound_features) values
+  ('30000000-0000-0000-0000-0000000000a1', '10000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000c', 'c/a1.m4a', 20000, 'ok', '[1,1,1,1,1,1,1,1,1,1,1,1]'),
+  ('30000000-0000-0000-0000-0000000000a2', '10000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000c', 'c/a2.m4a', 20000, 'ok', '[1,0.9,1,1,0.8,1,1,1,1,0.9,1,1]'),
+  ('30000000-0000-0000-0000-0000000000b1', '10000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000c', 'c/b1.m4a', 20000, 'ok', '[-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1]'),
+  ('30000000-0000-0000-0000-0000000000b2', '10000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000c', 'c/b2.m4a', 20000, 'ok', '[-1,-0.9,-1,-1,-0.8,-1,-1,-1,-1,-0.9,-1,-1]'),
+  ('30000000-0000-0000-0000-0000000000d1', '10000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000e', 'e/d1.m4a', 20000, 'ok', '[1,1,1,1,1,1,1,1,1,1,1,1]');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000e');
+insert into public.interactions (user_id, post_id, event, listen_ms) values
+  (auth.uid(), '30000000-0000-0000-0000-0000000000a1', 'finish', 20000),
+  (auth.uid(), '30000000-0000-0000-0000-0000000000b1', 'skip', 1500);
+select pg_temp.check(not exists (select 1 from public.for_you(50) f
+                                  where f.id in ('30000000-0000-0000-0000-0000000000a1', '30000000-0000-0000-0000-0000000000b1')),
+                     'for_you leaves out what you already heard');
+select pg_temp.check(not exists (select 1 from public.for_you(50) f where f.author_id = auth.uid()), 'for_you leaves out your own posts');
+select pg_temp.check(
+  (select array_position(array_agg(id), '30000000-0000-0000-0000-0000000000a2') < array_position(array_agg(id), '30000000-0000-0000-0000-0000000000b2')
+     from public.for_you(50)),
+  'for_you ranks a post that sounds like what you finished above one like what you skipped');
+select pg_temp.check(not exists (select 1 from public.for_you(50, array['30000000-0000-0000-0000-0000000000a2']::uuid[]) f
+                                  where f.id = '30000000-0000-0000-0000-0000000000a2'), 'for_you honours exclude');
+select pg_temp.as_admin();
+select pg_temp.check((select views = 1 and finishes = 1 from public.post_stats where post_id = '30000000-0000-0000-0000-0000000000a1'),
+                     'a finish is counted in post_stats');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000e');
+insert into public.interactions (user_id, post_id, event) values (auth.uid(), '30000000-0000-0000-0000-0000000000a1', 'finish');
+select pg_temp.as_admin();
+select pg_temp.check((select views = 1 from public.post_stats where post_id = '30000000-0000-0000-0000-0000000000a1'),
+                     'a repeat within the hour is not counted again');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000e');
+select pg_temp.must_fail($$insert into public.interactions (user_id, post_id, event)
+                           values ('00000000-0000-0000-0000-00000000000c', '30000000-0000-0000-0000-0000000000a2', 'finish')$$,
+                         'cannot log listening for someone else');
+select public.reset_recommendations();
+select pg_temp.check(not exists (select 1 from public.interactions where user_id = auth.uid()), 'reset clears your listening history');
+select pg_temp.check(exists (select 1 from public.for_you(50) f where f.id = '30000000-0000-0000-0000-0000000000a1'),
+                     'after a reset, heard posts come back');
+
 \echo ALL RLS TESTS PASSED
 rollback;

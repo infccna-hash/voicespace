@@ -37,6 +37,10 @@ import androidx.lifecycle.viewModelScope
 import app.voicespace.core.safeCall
 import app.voicespace.core.userMessage
 import app.voicespace.data.auth.AuthRepository
+import app.voicespace.data.post.PostRepository
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material3.Switch
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
@@ -46,15 +50,45 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-data class SettingsUi(val email: String? = null, val busy: Boolean = false, val error: String? = null)
+data class SettingsUi(
+    val email: String? = null,
+    val busy: Boolean = false,
+    val error: String? = null,
+    val personalised: Boolean = true,
+    val message: String? = null,
+)
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val auth: AuthRepository,
+    private val posts: PostRepository,
     supabase: SupabaseClient,
 ) : ViewModel() {
     private val _ui = MutableStateFlow(SettingsUi(email = supabase.auth.currentUserOrNull()?.email))
     val ui = _ui.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            safeCall { posts.personalised(auth.requireUserId()) }.onSuccess { on -> _ui.update { it.copy(personalised = on) } }
+        }
+    }
+
+    fun setPersonalised(on: Boolean) {
+        _ui.update { it.copy(personalised = on, error = null) }
+        viewModelScope.launch {
+            safeCall { posts.setPersonalised(auth.requireUserId(), on) }
+                .onFailure { e -> _ui.update { it.copy(personalised = !on, error = e.userMessage()) } }
+        }
+    }
+
+    fun resetRecommendations() {
+        _ui.update { it.copy(busy = true, error = null, message = null) }
+        viewModelScope.launch {
+            safeCall { posts.resetRecommendations() }
+                .onSuccess { _ui.update { it.copy(busy = false, message = "Done. Your For You feed starts fresh.") } }
+                .onFailure { e -> _ui.update { it.copy(busy = false, error = e.userMessage()) } }
+        }
+    }
 
     // On success the session flow returns the app to the welcome screen.
     fun signOut() = run { auth.signOut() }
@@ -73,6 +107,7 @@ class SettingsViewModel @Inject constructor(
 fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     var confirmDelete by remember { mutableStateOf(false) }
+    var confirmReset by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
@@ -92,6 +127,30 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()) 
                 modifier = Modifier.clickable(enabled = !ui.busy, onClick = vm::signOut),
             )
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            SectionTitle("Your For You feed")
+            Text(
+                "For You learns from what you listen to in VoiceSpace: what you finish, skip or replay, and how " +
+                    "those posts sound. Nothing outside the app is used.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+            ListItem(
+                headlineContent = { Text("Personalise from my listening") },
+                supportingContent = {
+                    Text(if (ui.personalised) "On" else "Off: you get fresh, popular posts. Listening still stops repeats.")
+                },
+                leadingContent = { Icon(Icons.Outlined.AutoAwesome, null) },
+                trailingContent = { Switch(checked = ui.personalised, onCheckedChange = vm::setPersonalised) },
+            )
+            ListItem(
+                headlineContent = { Text("Reset my recommendations") },
+                supportingContent = { Text("Forget my listening history and start fresh.") },
+                leadingContent = { Icon(Icons.Outlined.RestartAlt, null) },
+                modifier = Modifier.clickable(enabled = !ui.busy) { confirmReset = true },
+            )
+            ui.message?.let { Text(it, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
             ListItem(
                 headlineContent = { Text("Delete account") },
                 supportingContent = { Text("Permanently delete your profile, voice posts, comments and messages.") },
@@ -105,6 +164,16 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()) 
             if (ui.busy) CircularProgressIndicator(Modifier.padding(24.dp))
             ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
         }
+    }
+
+    if (confirmReset) {
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            title = { Text("Reset your recommendations?") },
+            text = { Text("Your listening history is deleted. For You will start learning from scratch, and posts you've heard can show up again.") },
+            confirmButton = { TextButton(onClick = { confirmReset = false; vm.resetRecommendations() }) { Text("Reset") } },
+            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel") } },
+        )
     }
 
     if (confirmDelete) {

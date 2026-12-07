@@ -25,14 +25,23 @@ sealed interface Feed {
     data class Community(val communityId: String, val sort: FeedSort) : Feed
     data class MyCommunities(val sort: FeedSort = FeedSort.NEW) : Feed
     data object Following : Feed
+    /** Picked for you by the algorithm (migration 09). Paged by excluding what's already loaded. */
+    data object ForYou : Feed
 }
+
+/** What a listener did with a post; feeds the For You algorithm. */
+enum class ListenEvent(val key: String) { LISTEN("listen"), FINISH("finish"), SKIP("skip"), REPLAY("replay") }
 
 @Singleton
 class PostRepository @Inject constructor(private val supabase: SupabaseClient) {
 
     /** One page of a feed. RLS on posts decides visibility; see migration 06_feeds. */
-    suspend fun feed(feed: Feed, limit: Int = PAGE_SIZE, offset: Int = 0): List<Post> {
+    suspend fun feed(feed: Feed, limit: Int = PAGE_SIZE, offset: Int = 0, loaded: List<String> = emptyList()): List<Post> {
         val (fn, params) = when (feed) {
+            Feed.ForYou -> "for_you" to buildJsonObject {
+                put("lim", limit)
+                put("exclude", kotlinx.serialization.json.JsonArray(loaded.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+            }
             is Feed.Community -> "community_posts" to params(limit, offset) {
                 put("cid", feed.communityId); put("sort", feed.sort.key)
             }
@@ -57,6 +66,7 @@ class PostRepository @Inject constructor(private val supabase: SupabaseClient) {
         effect: String,
         visualStyle: String,
         visualPalette: String,
+        soundFeatures: List<Float>? = null,
     ): Post {
         val id = UUID.randomUUID().toString()
         val path = "$userId/$id.m4a"
@@ -70,6 +80,7 @@ class PostRepository @Inject constructor(private val supabase: SupabaseClient) {
                 NewPost(
                     id, communityId, userId, title?.trim()?.ifBlank { null }, path, durationMs, waveform, envelope,
                     effect, visualStyle, visualPalette,
+                    soundFeatures?.let { app.voicespace.audio.SoundFeatures.toVector(it) },
                 ),
             )
         } catch (e: Exception) {
@@ -94,6 +105,39 @@ class PostRepository @Inject constructor(private val supabase: SupabaseClient) {
 
     /** Short-lived link the player streams from; the bucket is private. */
     suspend fun audioUrl(path: String): String = supabase.storage.from(BUCKET).createSignedUrl(path, 2.hours)
+
+    /** Signed links for many clips in one request (for the play queue), keyed by path. */
+    suspend fun audioUrls(paths: List<String>): Map<String, String> {
+        if (paths.isEmpty()) return emptyMap()
+        val base = app.voicespace.core.AppConfig.supabaseUrl.trimEnd('/') + "/storage/v1"
+        return supabase.storage.from(BUCKET).createSignedUrls(2.hours, paths)
+            .filter { it.error == null }
+            .associate { it.path to (if (it.signedURL.startsWith("http")) it.signedURL else base + it.signedURL) }
+    }
+
+    /** Fire-and-forget listening signal. */
+    suspend fun logListen(userId: String, postId: String, event: ListenEvent, listenMs: Long) {
+        supabase.from("interactions").insert(buildJsonObject {
+            put("user_id", userId); put("post_id", postId); put("event", event.key); put("listen_ms", listenMs.coerceAtLeast(0))
+        })
+    }
+
+    /** Whether For You is personalised from listening (user_feed_prefs). Default on. */
+    suspend fun personalised(userId: String): Boolean =
+        supabase.from("user_feed_prefs").select(Columns.list("personalised")) { filter { eq("user_id", userId) } }
+            .decodeSingleOrNull<FeedPrefs>()?.personalised ?: true
+
+    suspend fun setPersonalised(userId: String, on: Boolean) {
+        supabase.from("user_feed_prefs").upsert(buildJsonObject { put("user_id", userId); put("personalised", on) })
+    }
+
+    @Serializable
+    private data class FeedPrefs(val personalised: Boolean = true)
+
+    /** Forget the listening history; For You starts fresh. */
+    suspend fun resetRecommendations() {
+        supabase.postgrest.rpc("reset_recommendations")
+    }
 
     private fun params(limit: Int, offset: Int, extra: JsonObjectBuilder.() -> Unit) = buildJsonObject {
         extra(); put("lim", limit); put("off", offset)

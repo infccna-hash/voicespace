@@ -38,6 +38,8 @@ data class FeedActions(
     val onDelete: (Post) -> Unit,
     val onOpenAuthor: (String) -> Unit,
     val onOpenCommunity: ((String) -> Unit)?,
+    /** The player ran out of posts in this feed. */
+    val onQueueEnd: () -> Unit = onLoadMore,
 )
 
 /**

@@ -90,6 +90,7 @@ fun ReelFeed(
     myId: String?,
     actions: FeedActions,
     empty: @Composable () -> Unit,
+    queueKey: String,
     modifier: Modifier = Modifier,
 ) {
     DisposableEffect(Unit) {
@@ -100,24 +101,33 @@ fun ReelFeed(
     val pager = rememberPagerState { posts.size }
     val latest by rememberUpdatedState(posts) // effects below outlive one list (paging, deletes)
 
-    // Autoplay the post that's on screen once a swipe settles.
+    // Autoplay the post that's on screen once a swipe settles; the rest of the feed is queued
+    // behind it, so playback carries on to the next post even with the screen off.
     LaunchedEffect(posts.isNotEmpty()) {
         snapshotFlow { pager.settledPage }.distinctUntilChanged().collect { page ->
             latest.getOrNull(page)?.let { post ->
                 // Coming back to the feed must not restart what's already loaded (or paused on purpose).
-                if (player.ui.value.post?.id != post.id) player.play(post)
+                if (player.ui.value.post?.id != post.id) player.playQueue(queueKey, latest, page)
             }
             if (page >= latest.size - 3) actions.onLoadMore()
         }
     }
-    // When a post ends, move on to the next one.
-    LaunchedEffect(posts) {
-        snapshotFlow { player.ui.value.let { it.ended to it.post?.id } }
-            .filter { (ended, id) -> ended && id == posts.getOrNull(pager.settledPage)?.id }
-            .collect {
-                val next = pager.settledPage + 1
-                if (next < posts.size) pager.animateScrollToPage(next) else actions.onLoadMore()
+    // New pages join the queue.
+    LaunchedEffect(posts) { player.syncQueue(queueKey, posts) }
+    // When the player moves on by itself (end of a post, or a car/headset "next" button), follow it.
+    LaunchedEffect(Unit) {
+        snapshotFlow { player.ui.value.let { if (it.queueKey == queueKey) it.post?.id else null } }
+            .distinctUntilChanged()
+            .collect { id ->
+                val i = latest.indexOfFirst { it.id == id }
+                if (i >= 0 && i != pager.settledPage) pager.animateScrollToPage(i)
             }
+    }
+    // The end of the queue: fetch more (For You refills itself).
+    LaunchedEffect(Unit) {
+        snapshotFlow { player.ui.value.let { it.ended && it.queueKey == queueKey } }
+            .filter { it }
+            .collect { actions.onQueueEnd() }
     }
 
     Box(modifier.fillMaxSize().background(VisualPalette.DEFAULT.backgroundTop)) {
@@ -132,6 +142,7 @@ fun ReelFeed(
                 VerticalPager(state = pager, key = { posts[it].id }, modifier = Modifier.fillMaxSize()) { page ->
                     val post = posts[page]
                     ReelPage(
+                        onPlay = { player.playQueue(queueKey, posts, page) },
                         post = post,
                         player = player,
                         playerUi = playerUi,
@@ -146,6 +157,7 @@ fun ReelFeed(
 
 @Composable
 private fun ReelPage(
+    onPlay: () -> Unit,
     post: Post,
     player: PlayerController,
     playerUi: PlayerUi,
@@ -164,7 +176,7 @@ private fun ReelPage(
             interactionSource = remember { MutableInteractionSource() },
             indication = null,
             onClickLabel = if (isCurrent && playerUi.isPlaying) "Pause" else "Play",
-        ) { if (isCurrent) player.toggle() else player.play(post) },
+        ) { if (isCurrent) player.toggle() else onPlay() },
     ) {
         VoiceVisual(
             style = VisualStyle.from(post.visualStyle),

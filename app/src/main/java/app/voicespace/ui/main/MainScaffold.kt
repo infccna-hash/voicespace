@@ -80,6 +80,7 @@ import kotlin.reflect.KClass
 @Serializable object CreateCommunityRoute
 @Serializable object EditProfileRoute
 @Serializable object SettingsRoute
+@Serializable object DriveRoute
 
 private data class Tab(val route: Any, val routeClass: KClass<*>, val label: String, val icon: ImageVector, val selectedIcon: ImageVector)
 
@@ -120,7 +121,10 @@ fun MainScaffold() {
         val openUser: (String) -> Unit = { nav.navigate(UserProfileRoute(it)) }
         NavHost(nav, startDestination = HomeRoute, modifier = Modifier.padding(padding)) {
             composable<HomeRoute> {
-                HomeScreen(onOpenCommunity = openCommunity, onOpenUser = openUser, onDiscover = { nav.navigate(DiscoverRoute) })
+                HomeScreen(
+                    onOpenCommunity = openCommunity, onOpenUser = openUser, onDiscover = { nav.navigate(DiscoverRoute) },
+                    onDrive = { nav.navigate(DriveRoute) },
+                )
             }
             composable<DiscoverRoute> {
                 DiscoverScreen(onOpenCommunity = openCommunity, onCreate = { nav.navigate(CreateCommunityRoute) })
@@ -175,6 +179,7 @@ fun MainScaffold() {
                 EditProfileScreen(onboarding = false, onDone = { nav.popBackStack() }, onBack = { nav.popBackStack() })
             }
             composable<SettingsRoute> { SettingsScreen(onBack = { nav.popBackStack() }) }
+            composable<DriveRoute> { app.voicespace.ui.drive.DriveScreen(onExit = { nav.popBackStack() }) }
         }
     }
 }

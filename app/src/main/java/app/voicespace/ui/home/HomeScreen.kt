@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,6 +63,7 @@ class HomeViewModel @Inject constructor(
     val joined = _joined.asStateFlow()
     val myId: String? get() = auth.currentUserId
 
+    val forYou = FeedPager(posts, viewModelScope) { Feed.ForYou }
     val following = FeedPager(posts, viewModelScope) { Feed.Following }
     val communityFeed = FeedPager(posts, viewModelScope) { Feed.MyCommunities() }
 
@@ -69,6 +71,7 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             safeCall { communities.joinedCommunities(auth.requireUserId()) }.onSuccess { _joined.value = it }
         }
+        forYou.refresh()
         following.refresh()
         communityFeed.refresh()
     }
@@ -76,6 +79,7 @@ class HomeViewModel @Inject constructor(
     fun delete(post: Post) = viewModelScope.launch {
         safeCall { posts.delete(post) }.onSuccess {
             player.forget(post.id)
+            forYou.remove(post.id)
             following.remove(post.id)
             communityFeed.remove(post.id)
         }
@@ -89,6 +93,7 @@ class HomeViewModel @Inject constructor(
         onDelete = { delete(it) },
         onOpenAuthor = onOpenUser,
         onOpenCommunity = onOpenCommunity,
+        onQueueEnd = if (pager === forYou) ({ forYou.retryEnd(); forYou.loadMore() }) else pager::loadMore,
     )
 }
 
@@ -99,11 +104,13 @@ fun HomeScreen(
     onOpenCommunity: (String) -> Unit,
     onOpenUser: (String) -> Unit,
     onDiscover: () -> Unit,
+    onDrive: () -> Unit,
     vm: HomeViewModel = hiltViewModel(),
 ) {
-    var tab by rememberSaveable { mutableIntStateOf(2) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
     val joined by vm.joined.collectAsStateWithLifecycle()
     val player by vm.player.ui.collectAsStateWithLifecycle()
+    val forYouUi by vm.forYou.ui.collectAsStateWithLifecycle()
     val followingUi by vm.following.ui.collectAsStateWithLifecycle()
     val communityUi by vm.communityFeed.ui.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.refresh() }
@@ -112,11 +119,21 @@ fun HomeScreen(
     Box(Modifier.fillMaxSize()) {
         when (tab) {
             // The personalised For You feed comes in phase 5.
-            0 -> ReelEmpty(
-                "Your For You feed is warming up",
-                "Soon, voice posts picked for you will play here. For now, swipe through the Communities tab.",
-                actionLabel = "Go to Communities",
-                onAction = { tab = 2 },
+            0 -> ReelFeed(
+                ui = forYouUi,
+                player = vm.player,
+                playerUi = player,
+                myId = vm.myId,
+                actions = vm.actions(vm.forYou, onOpenCommunity, onOpenUser),
+                queueKey = "for_you",
+                empty = {
+                    ReelEmpty(
+                        "You're all caught up",
+                        "You've heard everything new for you. Check back soon, or explore more communities.",
+                        actionLabel = "Discover communities",
+                        onAction = onDiscover,
+                    )
+                },
             )
             1 -> ReelFeed(
                 ui = followingUi,
@@ -124,6 +141,7 @@ fun HomeScreen(
                 playerUi = player,
                 myId = vm.myId,
                 actions = vm.actions(vm.following, onOpenCommunity, onOpenUser),
+                queueKey = "following",
                 empty = {
                     ReelEmpty(
                         "Nothing from people you follow yet",
@@ -137,6 +155,7 @@ fun HomeScreen(
                 playerUi = player,
                 myId = vm.myId,
                 actions = vm.actions(vm.communityFeed, onOpenCommunity, onOpenUser),
+                queueKey = "communities",
                 empty = {
                     ReelEmpty(
                         "No posts yet",
@@ -149,7 +168,7 @@ fun HomeScreen(
         }
         Row(
             Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent)))
-                .padding(top = 6.dp, bottom = 14.dp),
+                .padding(start = 40.dp, end = 44.dp, top = 6.dp, bottom = 14.dp), // room for the Drive button
             horizontalArrangement = Arrangement.Center,
         ) {
             homeTabs.forEachIndexed { i, title ->
@@ -159,7 +178,7 @@ fun HomeScreen(
                     color = if (selected) Color.White else Color.White.copy(alpha = 0.6f),
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     fontSize = 15.sp,
-                    modifier = Modifier.clickable { tab = i }.padding(horizontal = 10.dp, vertical = 8.dp)
+                    modifier = Modifier.clickable { tab = i }.padding(horizontal = 8.dp, vertical = 8.dp)
                         .semantics { this.selected = selected; role = Role.Tab }
                         .drawBehind {
                             if (selected) drawLine(
@@ -171,6 +190,14 @@ fun HomeScreen(
                         },
                 )
             }
+        }
+        androidx.compose.material3.IconButton(
+            onClick = onDrive,
+            modifier = Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(top = 2.dp, end = 4.dp),
+        ) {
+            androidx.compose.material3.Icon(
+                androidx.compose.material.icons.Icons.Filled.DirectionsCar, "Drive mode: hands-free listening", tint = Color.White,
+            )
         }
     }
 }
