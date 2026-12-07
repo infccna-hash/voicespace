@@ -3,32 +3,28 @@ package app.voicespace.ui.home
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
-import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.People
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -41,14 +37,12 @@ import app.voicespace.data.post.Feed
 import app.voicespace.data.post.PostRepository
 import app.voicespace.player.PlayerController
 import app.voicespace.ui.feed.FeedActions
-import app.voicespace.ui.feed.FeedList
+import app.voicespace.ui.feed.ReelEmpty
+import app.voicespace.ui.feed.ReelFeed
 import app.voicespace.ui.feed.FeedPager
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.LaunchedEffect
 import app.voicespace.data.auth.AuthRepository
 import app.voicespace.data.community.CommunityRepository
-import app.voicespace.ui.common.CommunityIcon
 import app.voicespace.ui.common.MessageBox
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -113,81 +107,62 @@ fun HomeScreen(
     val communityUi by vm.communityFeed.ui.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.refresh() }
 
-    Column(Modifier.fillMaxSize()) {
-        PrimaryTabRow(selectedTabIndex = tab) {
-            homeTabs.forEachIndexed { i, title ->
-                Tab(selected = tab == i, onClick = { tab = i }, text = { Text(title) })
-            }
-        }
-        Box(Modifier.weight(1f)) {
-            when (tab) {
-                // The full-screen For You feed comes in phase 5.
-                0 -> MessageBox(
-                    "Your For You feed is warming up",
-                    "Soon, voice posts picked for you will play here, one per screen. For now, see the Communities tab.",
-                    Icons.Outlined.GraphicEq,
-                )
-                1 -> FeedList(
-                    ui = followingUi,
-                    player = player,
-                    myId = vm.myId,
-                    actions = vm.actions(vm.following, onOpenCommunity, onOpenUser),
-                    empty = {
-                        MessageBox(
-                            "Nothing from people you follow yet",
-                            "Follow people whose voices you like and their posts will show up here.",
-                            Icons.Outlined.People,
-                        )
-                    },
-                )
-                else -> FeedList(
-                    ui = communityUi,
-                    player = player,
-                    myId = vm.myId,
-                    actions = vm.actions(vm.communityFeed, onOpenCommunity, onOpenUser),
-                    header = if (joined.isEmpty()) null else { { item(key = "joined") { JoinedRow(joined, onOpenCommunity) } } },
-                    empty = {
-                        MessageBox(
-                            "No posts yet",
-                            "Posts from your communities will appear here. Be the first: tap Record.",
-                            Icons.Outlined.Mic,
-                            actionLabel = "Discover more communities",
-                            onAction = onDiscover,
-                        )
-                    },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun JoinedRow(joined: List<Community>, onOpenCommunity: (String) -> Unit) {
-    Column {
-        Text(
-            "Your communities",
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.padding(start = 16.dp, top = 10.dp, bottom = 8.dp),
-        )
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            items(joined, key = { it.id }) { c ->
-                Column(
-                    Modifier.width(72.dp).clickable { onOpenCommunity(c.id) },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    CommunityIcon(c.iconUrl, c.name, 60.dp)
-                    Text(
-                        c.name,
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+    // Full-screen feeds under see-through tabs.
+    Box(Modifier.fillMaxSize()) {
+        when (tab) {
+            // The personalised For You feed comes in phase 5.
+            0 -> ReelEmpty(
+                "Your For You feed is warming up",
+                "Soon, voice posts picked for you will play here. For now, swipe through the Communities tab.",
+                actionLabel = "Go to Communities",
+                onAction = { tab = 2 },
+            )
+            1 -> ReelFeed(
+                ui = followingUi,
+                player = vm.player,
+                playerUi = player,
+                myId = vm.myId,
+                actions = vm.actions(vm.following, onOpenCommunity, onOpenUser),
+                empty = {
+                    ReelEmpty(
+                        "Nothing from people you follow yet",
+                        "Follow people whose voices you like and their posts will show up here.",
                     )
-                }
+                },
+            )
+            else -> ReelFeed(
+                ui = communityUi,
+                player = vm.player,
+                playerUi = player,
+                myId = vm.myId,
+                actions = vm.actions(vm.communityFeed, onOpenCommunity, onOpenUser),
+                empty = {
+                    ReelEmpty(
+                        "No posts yet",
+                        "Posts from your communities will appear here. Be the first: tap Record.",
+                        actionLabel = "Discover more communities",
+                        onAction = onDiscover,
+                    )
+                },
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent)))
+                .padding(top = 6.dp, bottom = 14.dp),
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            homeTabs.forEachIndexed { i, title ->
+                val selected = tab == i
+                Text(
+                    title,
+                    color = if (selected) Color.White else Color.White.copy(alpha = 0.6f),
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    fontSize = 16.sp,
+                    modifier = Modifier.clickable { tab = i }.padding(horizontal = 12.dp, vertical = 8.dp)
+                        .semantics { this.selected = selected; role = Role.Tab },
+                )
             }
         }
-        Spacer(Modifier.height(6.dp))
     }
 }
 

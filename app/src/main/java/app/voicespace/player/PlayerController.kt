@@ -44,6 +44,8 @@ data class PlayerUi(
     val envelope: app.voicespace.audio.VisualEnvelope? = null,
     /** When [positionMs] was sampled (SystemClock.elapsedRealtime), for smooth 60 fps visuals. */
     val positionSampledAt: Long = 0,
+    /** The current post played to the end (the swipe feed then moves on). */
+    val ended: Boolean = false,
 ) {
     /** Playback position now, extrapolated between the 5-per-second position updates. */
     fun livePositionMs(nowMs: Long = android.os.SystemClock.elapsedRealtime()): Long =
@@ -101,7 +103,8 @@ class PlayerController @Inject constructor(
                 speed = p.playbackParameters.speed,
             )
         }
-        if (p.playbackState == Player.STATE_ENDED) _ui.update { it.copy(isPlaying = false, positionMs = it.durationMs) }
+        if (p.playbackState == Player.STATE_ENDED) _ui.update { it.copy(isPlaying = false, positionMs = it.durationMs, ended = true) }
+        else if (p.isPlaying) _ui.update { if (it.ended) it.copy(ended = false) else it }
         if (p.isPlaying) startTicker(p) else ticker?.cancel()
     }
 
@@ -118,10 +121,38 @@ class PlayerController @Inject constructor(
         }
     }
 
+    /**
+     * Number of full-screen swipe feeds on screen. While above 0 the mini player hides,
+     * because the feed itself shows what's playing.
+     */
+    private val _immersive = MutableStateFlow(0)
+    val immersive = _immersive.asStateFlow()
+    fun enterImmersive() = _immersive.update { it + 1 }
+    fun leaveImmersive() = _immersive.update { (it - 1).coerceAtLeast(0) }
+
     /** Plays [post] from the start, or toggles play/pause if it's already the current one. */
     fun playOrToggle(post: Post) {
         val current = _ui.value.post
         if (current?.id == post.id && _ui.value.error == null) { toggle(); return }
+        load(post)
+    }
+
+    /** Makes [post] play: starts it, or resumes it if it's already loaded and paused. */
+    fun play(post: Post) {
+        val s = _ui.value
+        if (s.post?.id == post.id && s.error == null) {
+            if (!s.isPlaying && !s.isLoading) withController { c ->
+                if (c.playbackState == Player.STATE_ENDED) c.seekTo(0)
+                c.play()
+            }
+            return
+        }
+        load(post)
+    }
+
+    fun pause() = withController { it.pause() }
+
+    private fun load(post: Post) {
         _ui.value = PlayerUi(post = post, isLoading = true, durationMs = post.durationMs, speed = _ui.value.speed)
         scope.launch {
             // The visual can start without it; it just stays calm until the envelope arrives.

@@ -46,7 +46,9 @@ class PlayerViewModel @Inject constructor(val player: PlayerController) : ViewMo
 @Composable
 fun MiniPlayer(vm: PlayerViewModel = hiltViewModel()) {
     val ui by vm.player.ui.collectAsStateWithLifecycle()
+    val immersive by vm.player.immersive.collectAsStateWithLifecycle()
     val post = ui.post ?: return
+    if (immersive > 0) return // the full-screen feed shows what's playing
     val handle = post.authorHandle ?: "someone"
     var expanded by rememberSaveable { mutableStateOf(false) }
     if (expanded) NowPlaying(vm.player, onDismiss = { expanded = false })
