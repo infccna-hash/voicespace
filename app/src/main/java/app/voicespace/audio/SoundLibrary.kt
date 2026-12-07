@@ -1,11 +1,7 @@
 package app.voicespace.audio
 
 import android.content.Context
-import android.media.MediaCodec
-import android.media.MediaExtractor
-import android.media.MediaFormat
 import dagger.hilt.android.qualifiers.ApplicationContext
-import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -19,11 +15,23 @@ enum class Sound(val key: String, val label: String, val emoji: String, val kind
     DRUM_ROLL("drum_roll", "Drum roll", "🥁", SoundKind.EFFECT),
     RIMSHOT("rimshot", "Ba-dum-tss", "🎭", SoundKind.EFFECT),
     WHOOSH("whoosh", "Whoosh", "💨", SoundKind.EFFECT),
-    BOING("boing", "Boing", "🌀", SoundKind.EFFECT),
+    BOING("boing", "Boing", "🤸", SoundKind.EFFECT),
     TADA("tada", "Ta-da", "🎺", SoundKind.EFFECT),
+    PORTAL("portal", "Portal", "🌀", SoundKind.EFFECT),
+    LASER("laser", "Laser", "⚡", SoundKind.EFFECT),
+    SPARKLE("sparkle", "Sparkle", "✨", SoundKind.EFFECT),
+    RISER("riser", "Riser", "🚀", SoundKind.EFFECT),
+    IMPACT("impact", "Impact", "💥", SoundKind.EFFECT),
     SOFT_PADS("soft_pads", "Soft music", "🎹", SoundKind.BED),
     LOFI_BEAT("lofi_beat", "Lo-fi beat", "🎧", SoundKind.BED),
-    RAIN("rain", "Rain", "🌧️", SoundKind.BED);
+    RAIN("rain", "Rain", "🌧️", SoundKind.BED),
+    DEEP_SPACE("deep_space_drone", "Deep space", "🪐", SoundKind.BED),
+    NEBULA("nebula_pads", "Nebula", "🌌", SoundKind.BED),
+    OCEAN("ocean_waves", "Ocean", "🌊", SoundKind.BED),
+    NIGHT_FOREST("night_forest", "Night forest", "🌙", SoundKind.BED),
+    WIND("wind", "Wind", "🍃", SoundKind.BED),
+    SYNTHWAVE("synthwave", "Synthwave", "🌆", SoundKind.BED),
+    HEARTBEAT("heartbeat", "Heartbeat", "💓", SoundKind.BED);
 
     companion object {
         fun from(key: String): Sound? = entries.firstOrNull { it.key == key }
@@ -43,60 +51,5 @@ class SoundLibrary @Inject constructor(@ApplicationContext private val context: 
         return runCatching { decode("sounds/$key.flac") }.getOrNull()?.also { cache[key] = it }
     }
 
-    private fun decode(asset: String): FloatArray {
-        val extractor = MediaExtractor()
-        context.assets.openFd(asset).use { fd -> extractor.setDataSource(fd.fileDescriptor, fd.startOffset, fd.length) }
-        try {
-            extractor.selectTrack(0)
-            val format = extractor.getTrackFormat(0)
-            val codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
-            val out = ArrayList<FloatArray>()
-            var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-            try {
-                codec.configure(format, null, null, 0)
-                codec.start()
-                val info = MediaCodec.BufferInfo()
-                var inputDone = false
-                while (true) {
-                    if (!inputDone) {
-                        val i = codec.dequeueInputBuffer(10_000)
-                        if (i >= 0) {
-                            val n = extractor.readSampleData(codec.getInputBuffer(i)!!, 0)
-                            if (n < 0) {
-                                codec.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM); inputDone = true
-                            } else {
-                                codec.queueInputBuffer(i, 0, n, extractor.sampleTime, 0); extractor.advance()
-                            }
-                        }
-                    }
-                    val o = codec.dequeueOutputBuffer(info, 10_000)
-                    if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                        channels = codec.outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-                    } else if (o >= 0) {
-                        val buf = codec.getOutputBuffer(o)!!.order(ByteOrder.LITTLE_ENDIAN)
-                        buf.position(info.offset); buf.limit(info.offset + info.size)
-                        val shorts = buf.asShortBuffer()
-                        val frames = shorts.remaining() / channels
-                        out += FloatArray(frames) { f ->
-                            var s = 0f
-                            for (c in 0 until channels) s += shorts.get(f * channels + c)
-                            s / channels / 32768f
-                        }
-                        codec.releaseOutputBuffer(o, false)
-                        if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
-                    }
-                }
-            } finally {
-                runCatching { codec.stop() }
-                codec.release()
-            }
-            val total = out.sumOf { it.size }
-            val all = FloatArray(total)
-            var p = 0
-            for (chunk in out) { chunk.copyInto(all, p); p += chunk.size }
-            return all
-        } finally {
-            extractor.release()
-        }
-    }
+    private fun decode(asset: String): FloatArray = AudioDecoder.decodeAsset(context, asset)
 }

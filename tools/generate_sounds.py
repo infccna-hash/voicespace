@@ -252,6 +252,173 @@ SOUNDS = {
 }
 
 
+# ── Library expansion (Rift redesign). Added after the originals so their output is unchanged.
+
+def lowpass(x, hz):
+    """FFT brick-wall low-pass (fine for sound design)."""
+    spec = np.fft.rfft(x)
+    spec[np.fft.rfftfreq(len(x), 1 / SR) > hz] = 0
+    return np.fft.irfft(spec, len(x))
+
+
+def deep_space_drone():
+    loop = 16.0
+    t = t_axis(loop)
+    x = np.zeros_like(t)
+    for f, a in [(55.0, 0.5), (55.4, 0.4), (82.4, 0.3), (110.2, 0.15), (164.8, 0.08)]:
+        # Whole-number cycles per loop keep it seamless.
+        f = round(f * loop) / loop
+        x += a * np.sin(2 * np.pi * f * t)
+    swell = 0.6 + 0.4 * np.sin(2 * np.pi * t / loop)
+    air = bandpass_noise(len(t), 300, 1400) * 0.05 * (0.5 + 0.5 * np.sin(2 * np.pi * 2 * t / loop))
+    return rms_normalise(x * swell + air, -22)
+
+
+def nebula_pads():
+    loop = 16.0
+    chords = [(220.0, 329.63, 440.0, 523.25), (174.61, 261.63, 349.23, 440.0),
+              (196.0, 293.66, 392.0, 493.88), (164.81, 246.94, 329.63, 415.30)]
+    x = np.zeros(int(SR * (loop + 6)))
+    for i, chord in enumerate(chords):
+        for f in chord:
+            place(x, pad_note(f, 6.0) * 0.8, i * 4.0)
+            place(x, pad_note(f * 2, 6.0) * 0.15, i * 4.0 + 0.5)  # shimmer an octave up
+    return rms_normalise(loop_wrap(x, loop), -21)
+
+
+def ocean_waves():
+    loop = 14.0
+    n = int(SR * loop)
+    t = t_axis(loop)
+    x = np.zeros(n)
+    for start, length in [(0.0, 7.0), (7.0, 7.0)]:
+        wave = bandpass_noise(int(SR * 9), 80, 3500)
+        k = np.linspace(0, 1, len(wave))
+        env = np.sin(np.pi * k) ** 2 * np.exp(-2.5 * k)
+        place(x, wave * env, start)
+    x = loop_wrap(np.concatenate([x, np.zeros(SR * 3)]), loop)[:n]
+    return rms_normalise(x + bandpass_noise(n, 100, 800) * 0.02 * (1 + 0 * t), -22)
+
+
+def night_forest():
+    loop = 12.0
+    n = int(SR * loop)
+    x = bandpass_noise(n, 150, 900) * 0.03  # soft wind
+    t = np.arange(int(SR * 0.05)) / SR
+    chirp = np.sin(2 * np.pi * 4600 * t) * np.sin(np.pi * t / 0.05) ** 2
+    for k in range(int(loop * 2.2)):
+        start = k / 2.2 + rng.uniform(-0.05, 0.05)
+        for j in range(3):  # cricket: three quick pulses
+            place(x, chirp * rng.uniform(0.08, 0.16), (start + j * 0.07) % (loop - 0.3))
+    return rms_normalise(x, -24)
+
+
+def saw(freq, seconds):
+    t = t_axis(seconds)
+    y = sum(np.sin(2 * np.pi * freq * k * t) / k for k in range(1, 12))
+    return y * np.exp(-3 * t / seconds)
+
+
+def synthwave():
+    bpm = 96
+    beat = 60 / bpm
+    loop = beat * 16
+    x = np.zeros(int(SR * (loop + 2)))
+    for b in range(16):
+        place(x, kick() * 0.9, b * beat if b % 2 == 0 else b * beat)
+        if b % 4 == 2:
+            place(x, snare(0.5), b * beat)
+        place(x, hat() * 0.25, b * beat + beat / 2)
+    bass = [55.0, 55.0, 65.41, 49.0]
+    for bar in range(4):
+        for e in range(8):
+            place(x, lowpass(saw(bass[bar] * (2 if e % 2 else 1), beat / 2), 900) * 0.25, bar * 4 * beat + e * beat / 2)
+    return rms_normalise(loop_wrap(x, loop), -20)
+
+
+def heartbeat():
+    bpm = 66
+    beat = 60 / bpm
+    loop = beat * 8
+    x = np.zeros(int(SR * (loop + 1)))
+    t = t_axis(0.18)
+    thump = np.sin(2 * np.pi * 55 * t) * np.exp(-t * 28)
+    for b in range(8):
+        place(x, thump, b * beat)
+        place(x, thump * 0.6, b * beat + 0.28)
+    return rms_normalise(loop_wrap(x, loop), -22)
+
+
+def wind():
+    loop = 12.0
+    n = int(SR * loop)
+    t = t_axis(loop)
+    x = np.zeros(n)
+    for lo, hi, rate, a in [(200, 700, 1, 0.6), (500, 1600, 2, 0.35), (1200, 3000, 3, 0.15)]:
+        x += bandpass_noise(n, lo, hi) * a * (0.55 + 0.45 * np.sin(2 * np.pi * rate * t / loop + lo))
+    return rms_normalise(x, -23)
+
+
+def fade_out(x, seconds=0.03):
+    n = min(len(x), int(SR * seconds))
+    x = x.copy()
+    x[-n:] *= np.linspace(1, 0, n) ** 2
+    return x
+
+
+def laser():
+    t = t_axis(0.45)
+    f = 2400 * np.exp(-t * 6) + 180
+    return peak_normalise(fade_out(np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-t * 5)))
+
+
+def sparkle():
+    x = np.zeros(int(SR * 1.6))
+    t = t_axis(0.5)
+    for k in range(9):
+        f = rng.uniform(2500, 6000)
+        place(x, np.sin(2 * np.pi * f * t) * np.exp(-t * 12) * rng.uniform(0.3, 1), k * 0.12 + rng.uniform(0, 0.05))
+    return peak_normalise(x)
+
+
+def portal():
+    """Signature sound: a rising, shimmering sweep that opens and snaps shut."""
+    seconds = 1.8
+    t = t_axis(seconds)
+    f = 120 * (2 ** (t / seconds * 4))           # four octaves up
+    tone = np.sin(2 * np.pi * np.cumsum(f) / SR) + 0.5 * np.sin(2 * np.pi * np.cumsum(f * 1.5) / SR)
+    shimmer = bandpass_noise(len(t), 2000, 9000) * (t / seconds) ** 2
+    env = np.sin(np.pi * np.clip(t / seconds, 0, 1)) ** 0.7
+    wobble = 1 + 0.3 * np.sin(2 * np.pi * 9 * t)
+    return peak_normalise((tone * 0.6 + shimmer * 0.5) * env * wobble)
+
+
+def riser():
+    seconds = 3.0
+    t = t_axis(seconds)
+    f = 200 * (2 ** (t / seconds * 3))
+    tone = np.sin(2 * np.pi * np.cumsum(f) / SR)
+    noise = bandpass_noise(len(t), 1000, 8000)
+    env = (t / seconds) ** 2
+    return peak_normalise(fade_out((tone * 0.5 + noise * 0.4) * env, 0.08))
+
+
+def impact():
+    t = t_axis(2.0)
+    boom = np.sin(2 * np.pi * (45 + 60 * np.exp(-t * 8)) * t) * np.exp(-t * 2.2)
+    crack = bandpass_noise(len(t), 500, 6000) * np.exp(-t * 18) * 0.5
+    return peak_normalise(fade_out(boom + crack, 0.2))
+
+
+SOUNDS.update({
+    # effects
+    "portal": portal, "laser": laser, "sparkle": sparkle, "riser": riser, "impact": impact,
+    # beds
+    "deep_space_drone": deep_space_drone, "nebula_pads": nebula_pads, "ocean_waves": ocean_waves,
+    "night_forest": night_forest, "wind": wind, "synthwave": synthwave, "heartbeat": heartbeat,
+})
+
+
 def write_flac(name, x):
     pcm = (np.clip(x, -1, 1) * 32767).astype("<i2").tobytes()
     path = os.path.join(OUT, f"{name}.flac")

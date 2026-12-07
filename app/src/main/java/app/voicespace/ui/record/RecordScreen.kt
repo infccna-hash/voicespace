@@ -156,7 +156,26 @@ fun RecordScreen(
             Spacer(Modifier.height(16.dp))
 
             when (ui.phase) {
-                RecordPhase.READY, RecordPhase.RECORDING -> RecorderPanel(ui, onStart = start, onStop = vm::stopRecording)
+                RecordPhase.READY, RecordPhase.RECORDING -> {
+                    RecorderPanel(ui, onStart = start, onStop = vm::stopRecording)
+                    if (ui.phase == RecordPhase.READY) {
+                        // Post a sound you already have: a voice memo, a sound you made, a podcast clip of yours.
+                        val pickClip = rememberAudioPicker { uri, _ -> vm.importClip(uri) }
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = pickClip, enabled = !ui.importing,
+                            modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 20.dp),
+                        ) {
+                            Text(if (ui.importing) "Reading the sound…" else "📁  Upload a sound instead")
+                        }
+                        Text(
+                            "MP3, M4A, WAV, OGG or FLAC. Up to ${PostRepository.MAX_DURATION_MS / 60_000} minutes is used; you can trim it next.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        )
+                    }
+                }
                 RecordPhase.REVIEW, RecordPhase.PUBLISHING -> ReviewPanel(ui, vm)
             }
 

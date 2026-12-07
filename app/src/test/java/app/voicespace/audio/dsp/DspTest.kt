@@ -265,4 +265,20 @@ class DspTest {
         val up = Reverb.octaveUp(sine(200.0, 1.0, 0.5))
         assertEquals(400.0, pitch(up, sr / 4, sr), 40.0)
     }
+
+    @Test fun ownBackgroundSoundBecomesASeamlessLoudnessMatchedLoop() {
+        val sr = 48_000
+        // A quiet, 3-second tone that doesn't line up with its own end.
+        val x = FloatArray(3 * sr) { i -> 0.02f * kotlin.math.sin(2 * Math.PI * 333.3 * i / sr).toFloat() }
+        val loop = VoiceProcessor.loopReady(x)
+        val rms = kotlin.math.sqrt(loop.map { it.toDouble() * it }.average())
+        assertEquals(0.1, rms, 0.02) // about -20 dB, like the library
+        assertTrue(loop.maxOf { kotlin.math.abs(it) } <= 0.9f)
+        // Wrapping around from the end back to the start is no bigger a jump than a normal step.
+        val step = (1 until loop.size).maxOf { kotlin.math.abs(loop[it] - loop[it - 1]) }
+        assertTrue(kotlin.math.abs(loop.first() - loop.last()) <= step * 1.5f)
+    }
+
+    @Test(expected = app.voicespace.audio.AudioImportException::class)
+    fun silentBackgroundSoundIsRejected() { VoiceProcessor.loopReady(FloatArray(48_000)) }
 }

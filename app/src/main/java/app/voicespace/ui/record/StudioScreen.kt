@@ -1,5 +1,9 @@
 package app.voicespace.ui.record
 
+import androidx.compose.material3.FilterChip
+
+import androidx.compose.foundation.layout.FlowRow
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -92,7 +96,7 @@ internal fun StudioCard(ui: RecordUi, enabled: Boolean, onOpen: () -> Unit) {
         if (!a.eq.isFlat) add("Filters")
         if (a.space != Space.DRY) add(a.space.label)
         if (a.sounds.isNotEmpty()) add("${a.sounds.size} sound${if (a.sounds.size == 1) "" else "s"}")
-        a.bed?.let { b -> Sound.from(b.soundKey)?.let { add(it.label) } }
+        a.bed?.let { b -> (Sound.from(b.soundKey)?.label ?: ui.customBedName)?.let { add(it) } }
     }
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
@@ -151,7 +155,7 @@ internal fun StudioScreen(ui: RecordUi, vm: RecordViewModel, onClose: () -> Unit
                         onLevel = vm::setVoiceLevel,
                     )
                     ChannelStrip(
-                        Channel.BACKGROUND, bedSound?.label ?: "None chosen", a.bed?.volume ?: 0f, Rift.Violet, a, vm, Modifier.weight(1f),
+                        Channel.BACKGROUND, bedSound?.label ?: ui.customBedName?.takeIf { a.bed != null } ?: "None chosen", a.bed?.volume ?: 0f, Rift.Violet, a, vm, Modifier.weight(1f),
                         onLevel = vm::setBedVolume, enabled = a.bed != null,
                     )
                     ChannelStrip(
@@ -218,7 +222,7 @@ internal fun StudioScreen(ui: RecordUi, vm: RecordViewModel, onClose: () -> Unit
                         if (previewing) "Tap one to drop it in right now." else "Tap one to add it at the start, or tap while previewing to place it.",
                         style = MaterialTheme.typography.bodySmall, color = Rift.Muted,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Sound.effects.forEach { snd ->
                             AssistChip(onClick = { vm.addSound(snd) }, label = { Text("${snd.emoji} ${snd.label}") }, enabled = !busy)
                         }
@@ -227,10 +231,25 @@ internal fun StudioScreen(ui: RecordUi, vm: RecordViewModel, onClose: () -> Unit
 
                 // ── Background
                 Panel("Background") {
-                    val bed = a.bed?.let { Sound.from(it.soundKey) }
-                    ChipRow(listOf<Sound?>(null) + Sound.beds, selected = bed, label = { it?.let { b -> "${b.emoji} ${b.label}" } ?: "None" },
-                        onSelect = vm::setBed, enabled = !busy)
-                    Text("Set its level with the Background fader above.", style = MaterialTheme.typography.bodySmall, color = Rift.Muted)
+                    val pickBed = rememberAudioPicker { uri, name -> vm.importBed(uri, name) }
+                    val bedKey = a.bed?.soundKey
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FilterChip(selected = bedKey == null, onClick = { vm.setBed(null) }, label = { Text("None") }, enabled = !busy)
+                        Sound.beds.forEach { b ->
+                            FilterChip(selected = bedKey == b.key, onClick = { vm.setBed(b) }, label = { Text("${b.emoji} ${b.label}") }, enabled = !busy)
+                        }
+                        ui.customBedName?.let { name ->
+                            FilterChip(selected = bedKey == CUSTOM_BED, onClick = vm::useCustomBed, label = { Text("🎵 $name") }, enabled = !busy)
+                        }
+                        AssistChip(
+                            onClick = pickBed, enabled = !busy && !ui.importing,
+                            label = { Text(if (ui.importing) "Loading…" else "📁 From my phone") },
+                        )
+                    }
+                    Text(
+                        "Your own sound loops under your voice. Set its level with the Background fader above.",
+                        style = MaterialTheme.typography.bodySmall, color = Rift.Muted,
+                    )
                 }
                 Spacer(Modifier.height(12.dp))
             }

@@ -1,6 +1,9 @@
 package app.voicespace.ui.record
 
 import android.content.Context
+import android.net.Uri
+import app.voicespace.audio.AudioDecoder
+import app.voicespace.audio.AudioImportException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.voicespace.audio.AacEncoder
@@ -46,6 +49,10 @@ import javax.inject.Inject
 
 /** Faders go a little above unity (about +3.5 dB). */
 const val MAX_FADER = 1.5f
+/** Sound key for the person's own background sound. */
+const val CUSTOM_BED = "custom_bed"
+/** Longest own background sound kept (it loops). */
+const val MAX_BED_MS = 3 * 60_000L
 
 enum class RecordPhase { READY, RECORDING, REVIEW, PUBLISHING }
 
@@ -72,6 +79,12 @@ data class RecordUi(
     val palette: VisualPalette = VisualPalette.DEFAULT,
     val error: String? = null,
     val published: Post? = null,
+    /** Reading a file picked from the phone. */
+    val importing: Boolean = false,
+    /** The clip came from a file rather than the microphone. */
+    val imported: Boolean = false,
+    /** Name of the person's own background sound, once they've picked one. */
+    val customBedName: String? = null,
 ) {
     val trimmedMs: Long get() = trimEndMs - trimStartMs
     val canPublish: Boolean
@@ -94,6 +107,9 @@ class RecordViewModel @Inject constructor(
     /** The raw recording. Lives only in memory, never on disk, and is dropped after publishing. */
     private var pcm: ShortArray = ShortArray(0)
     private var recordJob: Job? = null
+    /** The person's own background sound (48 kHz mono, loudness-matched to the library). */
+    @Volatile private var customBed: FloatArray? = null
+    private val loadSound: (String) -> FloatArray? = { key -> if (key == CUSTOM_BED) customBed else sounds.load(key) }
     private var previewJob: Job? = null
 
     // Processing caches, keyed by what they depend on, so changing one setting only redoes
@@ -147,18 +163,69 @@ class RecordViewModel @Inject constructor(
 
     fun stopRecording() = recorder.stop()
 
-    private suspend fun onRecorded(samples: ShortArray) {
+    // ── importing from the phone
+
+    /**
+     * Uses an audio file from the phone as the post, instead of recording. It then goes through
+     * the same studio (trim, clean-up, effects, mix). Only the first [PostRepository.MAX_DURATION_MS]
+     * is used; longer files can be trimmed to the best part.
+     */
+    fun importClip(uri: Uri) {
+        if (_ui.value.importing || _ui.value.phase == RecordPhase.RECORDING) return
+        stopPreview()
+        _ui.update { it.copy(importing = true, error = null) }
+        viewModelScope.launch {
+            safeCall {
+                withContext(Dispatchers.Default) {
+                    VoiceProcessor.toShort(AudioDecoder.decode(context, uri, PostRepository.MAX_DURATION_MS))
+                }
+            }.onSuccess { samples ->
+                _ui.update { it.copy(importing = false) }
+                onRecorded(samples, imported = true)
+            }.onFailure { e -> _ui.update { it.copy(importing = false, error = importMessage(e)) } }
+        }
+    }
+
+    /** Uses an audio file from the phone as the background, looped under the voice. */
+    fun importBed(uri: Uri, name: String?) {
+        if (_ui.value.importing) return
+        stopPreview()
+        _ui.update { it.copy(importing = true, error = null) }
+        viewModelScope.launch {
+            safeCall {
+                withContext(Dispatchers.Default) {
+                    val x = AudioDecoder.decode(context, uri, MAX_BED_MS)
+                    if (x.size < AudioMath.SAMPLE_RATE) throw AudioImportException("That sound is too short for a background (under 1 second).")
+                    VoiceProcessor.loopReady(x)
+                }
+            }.onSuccess { bed ->
+                customBed = bed
+                _ui.update { it.copy(importing = false, customBedName = name?.substringBeforeLast('.')?.take(40) ?: "My sound") }
+                updateAudio { a -> a.copy(bed = BedSettings(CUSTOM_BED, a.bed?.volume ?: 0.25f)) }
+            }.onFailure { e -> _ui.update { it.copy(importing = false, error = importMessage(e)) } }
+        }
+    }
+
+    fun useCustomBed() {
+        if (customBed != null) updateAudio { a -> a.copy(bed = BedSettings(CUSTOM_BED, a.bed?.volume ?: 0.25f)) }
+    }
+
+    private fun importMessage(e: Throwable) =
+        if (e is AudioImportException) e.message ?: "That file couldn't be used." else e.userMessage()
+
+    private suspend fun onRecorded(samples: ShortArray, imported: Boolean = false) {
         val ms = AudioMath.samplesToMs(samples.size)
         if (ms < PostRepository.MIN_DURATION_MS) {
             pcm = ShortArray(0)
-            _ui.update { it.copy(phase = RecordPhase.READY, error = "That was too short. Hold on a little longer.") }
+            val msg = if (imported) "That sound is too short to post." else "That was too short. Hold on a little longer."
+            _ui.update { it.copy(phase = RecordPhase.READY, error = msg) }
             return
         }
         pcm = samples
         clearCaches()
         val bars = withContext(Dispatchers.Default) { AudioMath.waveform(samples, 120) }
         _ui.update {
-            it.copy(phase = RecordPhase.REVIEW, clipMs = ms, waveform = bars, trimStartMs = 0, trimEndMs = ms,
+            it.copy(phase = RecordPhase.REVIEW, clipMs = ms, waveform = bars, trimStartMs = 0, trimEndMs = ms, imported = imported,
                 audio = it.audio.copy(sounds = emptyList()))
         }
         render()
@@ -256,7 +323,7 @@ class RecordViewModel @Inject constructor(
                 ?: VoiceProcessor.space(coloured, settings.space).also { shapedCache = sKey to it }
             ensureActive()
             _ui.update { it.copy(renderProgress = 0.8f) }
-            VoiceProcessor.finish(shaped, settings, sounds::load)
+            VoiceProcessor.finish(shaped, settings, loadSound)
         }
         rendered = deferred
         renderJob = viewModelScope.launch {
@@ -284,7 +351,7 @@ class RecordViewModel @Inject constructor(
         if (settings.mix.solo == null) return preview
         val shaped = shapedCache?.second ?: return preview
         return withContext(Dispatchers.Default) {
-            VoiceProcessor.finish(shaped, settings.copy(mix = settings.mix.copy(solo = null)), sounds::load)
+            VoiceProcessor.finish(shaped, settings.copy(mix = settings.mix.copy(solo = null)), loadSound)
         }
     }
 

@@ -20,6 +20,21 @@ regenerate them byte-for-byte (fixed random seed).
 | `soft_pads.flac` | background bed (loop) | original, synthesised (`soft_pads()`) |
 | `lofi_beat.flac` | background bed (loop) | original, synthesised (`lofi_beat()`) |
 | `rain.flac` | background bed (loop) | original, synthesised (`rain()`) |
+| `portal.flac` | sound effect | original, synthesised (`portal()`) |
+| `laser.flac` | sound effect | original, synthesised (`laser()`) |
+| `sparkle.flac` | sound effect | original, synthesised (`sparkle()`) |
+| `riser.flac` | sound effect | original, synthesised (`riser()`) |
+| `impact.flac` | sound effect | original, synthesised (`impact()`) |
+| `deep_space_drone.flac` | background bed (loop) | original, synthesised (`deep_space_drone()`) |
+| `nebula_pads.flac` | background bed (loop) | original, synthesised (`nebula_pads()`) |
+| `ocean_waves.flac` | background bed (loop) | original, synthesised (`ocean_waves()`) |
+| `night_forest.flac` | background bed (loop) | original, synthesised (`night_forest()`) |
+| `wind.flac` | background bed (loop) | original, synthesised (`wind()`) |
+| `synthwave.flac` | background bed (loop) | original, synthesised (`synthwave()`) |
+| `heartbeat.flac` | background bed (loop) | original, synthesised (`heartbeat()`) |
+
+Sounds people upload from their own phone are their responsibility: the app asks them to confirm
+they have the right to use them (see the upload screen).
 
 When adding a sound from elsewhere, it must be CC0 or licensed for commercial use. Add a row
 with its source URL, author and licence.

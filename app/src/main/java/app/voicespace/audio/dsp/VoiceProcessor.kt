@@ -96,6 +96,30 @@ object VoiceProcessor {
         return Loudness.limit(mix(levelled, settings, loadSound))
     }
 
+    /**
+     * Prepares a sound from the phone to be looped as a background: brought to the library's
+     * loudness (about -20 dB RMS, peaks kept under 0 dB) and its end cross-faded into its start
+     * so the loop has no click or jump.
+     */
+    fun loopReady(x: FloatArray): FloatArray {
+        var sum = 0.0
+        for (v in x) sum += v * v
+        val rms = kotlin.math.sqrt(sum / x.size.coerceAtLeast(1)).toFloat()
+        if (rms < 1e-5f) throw app.voicespace.audio.AudioImportException("That sound is silent.")
+        var gain = 0.1f / rms // -20 dB
+        val peak = x.maxOf { kotlin.math.abs(it) }
+        if (peak * gain > 0.89f) gain = 0.89f / peak
+        val fade = minOf(x.size / 4, app.voicespace.audio.AudioMath.SAMPLE_RATE / 2) // up to half a second
+        val out = FloatArray(x.size - fade)
+        for (i in out.indices) out[i] = x[i] * gain
+        for (i in 0 until fade) {
+            val t = i.toFloat() / fade
+            // Equal-power: the tail fades out over the head fading in.
+            out[i] = (x[i] * kotlin.math.sin(t * Math.PI.toFloat() / 2) + x[out.size + i] * kotlin.math.cos(t * Math.PI.toFloat() / 2)) * gain
+        }
+        return out
+    }
+
     /** Adds placed sounds and the looped bed (with short fades) on top of [voice]. */
     fun mix(voice: FloatArray, settings: AudioSettings, loadSound: (String) -> FloatArray?): FloatArray {
         val out = voice.copyOf()
