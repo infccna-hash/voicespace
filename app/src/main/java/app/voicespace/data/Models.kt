@@ -101,3 +101,35 @@ enum class Category(val key: String, val label: String) {
         fun from(key: String): Category = entries.firstOrNull { it.key == key } ?: OTHER
     }
 }
+
+/** A post as the feeds show it: one row of the post_feed view (see migration 06_feeds). */
+@Serializable
+data class Post(
+    val id: String,
+    @SerialName("community_id") val communityId: String,
+    @SerialName("author_id") val authorId: String,
+    val title: String? = null,
+    @SerialName("audio_path") val audioPath: String,
+    @SerialName("duration_ms") val durationMs: Long,
+    val waveform: List<Float> = emptyList(),
+    @SerialName("moderation_status") val moderationStatus: String = "ok",
+    @SerialName("created_at") val createdAt: String,
+    @SerialName("author_handle") val authorHandle: String? = null,
+    @SerialName("author_avatar_url") val authorAvatarUrl: String? = null,
+    @SerialName("community_name") val communityName: String? = null,
+    @SerialName("community_icon_url") val communityIconUrl: String? = null,
+    val reactions: Int = 0,
+    val comments: Int = 0,
+)
+
+@Serializable
+data class NewPost(
+    val id: String,
+    @SerialName("community_id") val communityId: String,
+    @SerialName("author_id") val authorId: String,
+    val title: String?,
+    @SerialName("audio_path") val audioPath: String,
+    @SerialName("duration_ms") val durationMs: Long,
+    val waveform: List<Float>,
+    val envelope: List<Float>,
+)

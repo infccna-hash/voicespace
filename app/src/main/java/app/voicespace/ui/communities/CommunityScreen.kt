@@ -47,6 +47,14 @@ import app.voicespace.data.Community
 import app.voicespace.data.MemberRole
 import app.voicespace.data.auth.AuthRepository
 import app.voicespace.data.community.CommunityRepository
+import app.voicespace.data.post.Feed
+import app.voicespace.data.post.FeedSort
+import app.voicespace.data.post.PostRepository
+import app.voicespace.player.PlayerController
+import app.voicespace.ui.feed.FeedActions
+import app.voicespace.ui.feed.FeedList
+import app.voicespace.ui.feed.FeedPager
+import androidx.compose.runtime.LaunchedEffect
 import app.voicespace.ui.common.CommunityIcon
 import app.voicespace.ui.common.LoadingBox
 import app.voicespace.ui.common.MessageBox
@@ -73,12 +81,38 @@ class CommunityViewModel @Inject constructor(
     savedState: SavedStateHandle,
     private val auth: AuthRepository,
     private val repo: CommunityRepository,
+    private val posts: PostRepository,
+    val player: PlayerController,
 ) : ViewModel() {
     val communityId = savedState.toRoute<CommunityRoute>().communityId
     private val _ui = MutableStateFlow(CommunityUi())
     val ui = _ui.asStateFlow()
+    val myId: String? get() = auth.currentUserId
 
-    init { load() }
+    private var sort = FeedSort.NEW
+    val feed = FeedPager(posts, viewModelScope) { Feed.Community(communityId, sort) }
+
+    init { load(); feed.refresh() }
+
+    fun setSort(newSort: FeedSort) {
+        if (newSort == sort) return
+        sort = newSort
+        feed.refresh()
+    }
+
+    fun actions(onOpenUser: (String) -> Unit) = FeedActions(
+        onRefresh = { load(); feed.refresh() },
+        onLoadMore = feed::loadMore,
+        onPlay = player::playOrToggle,
+        onSeek = player::seekTo,
+        onDelete = { post ->
+            viewModelScope.launch {
+                safeCall { posts.delete(post) }.onSuccess { player.forget(post.id); feed.remove(post.id) }
+            }
+        },
+        onOpenAuthor = onOpenUser,
+        onOpenCommunity = null, // already here
+    )
 
     fun load() = viewModelScope.launch {
         safeCall {
@@ -112,9 +146,18 @@ class CommunityViewModel @Inject constructor(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CommunityScreen(onBack: () -> Unit, onMembers: (String) -> Unit, vm: CommunityViewModel = hiltViewModel()) {
+fun CommunityScreen(
+    onBack: () -> Unit,
+    onMembers: (String) -> Unit,
+    onOpenUser: (String) -> Unit,
+    onRecord: () -> Unit,
+    vm: CommunityViewModel = hiltViewModel(),
+) {
     val ui by vm.ui.collectAsStateWithLifecycle()
+    val feedUi by vm.feed.ui.collectAsStateWithLifecycle()
+    val player by vm.player.ui.collectAsStateWithLifecycle()
     var sort by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(sort) { vm.setSort(if (sort == 1) FeedSort.TOP else FeedSort.NEW) }
 
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
@@ -171,10 +214,23 @@ fun CommunityScreen(onBack: () -> Unit, onMembers: (String) -> Unit, vm: Communi
                     }
                 }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
-                    MessageBox(
-                        "No posts yet",
-                        if (ui.role != null) "Be the first to say something here." else "Join to post and hear what people are saying.",
-                        Icons.Outlined.Mic,
+                    FeedList(
+                        ui = feedUi,
+                        player = player,
+                        myId = vm.myId,
+                        actions = vm.actions(onOpenUser),
+                        empty = {
+                            if (ui.role != null) {
+                                MessageBox("No posts yet", "Be the first to say something here.", Icons.Outlined.Mic,
+                                    actionLabel = "Record a post", onAction = onRecord)
+                            } else {
+                                MessageBox(
+                                    if (sort == 1) "No top posts this month" else "No posts yet",
+                                    "Join to post and hear what people are saying.",
+                                    Icons.Outlined.Mic,
+                                )
+                            }
+                        },
                     )
                 }
             }

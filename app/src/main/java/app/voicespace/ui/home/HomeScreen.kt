@@ -36,6 +36,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.voicespace.core.safeCall
 import app.voicespace.data.Community
+import app.voicespace.data.Post
+import app.voicespace.data.post.Feed
+import app.voicespace.data.post.PostRepository
+import app.voicespace.player.PlayerController
+import app.voicespace.ui.feed.FeedActions
+import app.voicespace.ui.feed.FeedList
+import app.voicespace.ui.feed.FeedPager
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.LaunchedEffect
 import app.voicespace.data.auth.AuthRepository
 import app.voicespace.data.community.CommunityRepository
 import app.voicespace.ui.common.CommunityIcon
@@ -50,24 +60,58 @@ import javax.inject.Inject
 class HomeViewModel @Inject constructor(
     private val auth: AuthRepository,
     private val communities: CommunityRepository,
+    private val posts: PostRepository,
+    val player: PlayerController,
 ) : ViewModel() {
     private val _joined = MutableStateFlow<List<Community>>(emptyList())
     val joined = _joined.asStateFlow()
+    val myId: String? get() = auth.currentUserId
+
+    val following = FeedPager(posts, viewModelScope) { Feed.Following }
+    val communityFeed = FeedPager(posts, viewModelScope) { Feed.MyCommunities() }
 
     fun refresh() {
         viewModelScope.launch {
             safeCall { communities.joinedCommunities(auth.requireUserId()) }.onSuccess { _joined.value = it }
         }
+        following.refresh()
+        communityFeed.refresh()
     }
+
+    fun delete(post: Post) = viewModelScope.launch {
+        safeCall { posts.delete(post) }.onSuccess {
+            player.forget(post.id)
+            following.remove(post.id)
+            communityFeed.remove(post.id)
+        }
+    }
+
+    fun actions(pager: FeedPager, onOpenCommunity: (String) -> Unit, onOpenUser: (String) -> Unit) = FeedActions(
+        onRefresh = { if (pager === communityFeed) refresh() else pager.refresh() },
+        onLoadMore = pager::loadMore,
+        onPlay = player::playOrToggle,
+        onSeek = player::seekTo,
+        onDelete = { delete(it) },
+        onOpenAuthor = onOpenUser,
+        onOpenCommunity = onOpenCommunity,
+    )
 }
 
 private val homeTabs = listOf("For You", "Following", "Communities")
 
 @Composable
-fun HomeScreen(onOpenCommunity: (String) -> Unit, onDiscover: () -> Unit, vm: HomeViewModel = hiltViewModel()) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+fun HomeScreen(
+    onOpenCommunity: (String) -> Unit,
+    onOpenUser: (String) -> Unit,
+    onDiscover: () -> Unit,
+    vm: HomeViewModel = hiltViewModel(),
+) {
+    var tab by rememberSaveable { mutableIntStateOf(2) }
     val joined by vm.joined.collectAsStateWithLifecycle()
-    androidx.compose.runtime.LaunchedEffect(Unit) { vm.refresh() }
+    val player by vm.player.ui.collectAsStateWithLifecycle()
+    val followingUi by vm.following.ui.collectAsStateWithLifecycle()
+    val communityUi by vm.communityFeed.ui.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { vm.refresh() }
 
     Column(Modifier.fillMaxSize()) {
         PrimaryTabRow(selectedTabIndex = tab) {
@@ -77,62 +121,75 @@ fun HomeScreen(onOpenCommunity: (String) -> Unit, onDiscover: () -> Unit, vm: Ho
         }
         Box(Modifier.weight(1f)) {
             when (tab) {
-                // Feeds are built in phases 2 (Following / Communities) and 5 (For You).
+                // The full-screen For You feed comes in phase 5.
                 0 -> MessageBox(
                     "Your For You feed is warming up",
-                    "Once people start posting, voice posts picked for you will play here, one per screen.",
+                    "Soon, voice posts picked for you will play here, one per screen. For now, see the Communities tab.",
                     Icons.Outlined.GraphicEq,
                 )
-                1 -> MessageBox(
-                    "Nothing from people you follow yet",
-                    "Follow people whose voices you like and their posts will show up here.",
-                    Icons.Outlined.People,
-                )
-                else -> Column {
-                    if (joined.isNotEmpty()) {
-                        Text(
-                            "Your communities",
-                            style = MaterialTheme.typography.titleSmall,
-                            modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp),
+                1 -> FeedList(
+                    ui = followingUi,
+                    player = player,
+                    myId = vm.myId,
+                    actions = vm.actions(vm.following, onOpenCommunity, onOpenUser),
+                    empty = {
+                        MessageBox(
+                            "Nothing from people you follow yet",
+                            "Follow people whose voices you like and their posts will show up here.",
+                            Icons.Outlined.People,
                         )
-                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            items(joined, key = { it.id }) { c ->
-                                Column(
-                                    Modifier.width(72.dp).clickable { onOpenCommunity(c.id) },
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    CommunityIcon(c.iconUrl, c.name, 60.dp)
-                                    Text(
-                                        c.name,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        textAlign = TextAlign.Center,
-                                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    MessageBox(
-                        "No posts yet",
-                        "Posts from your communities will appear here.",
-                        Icons.Outlined.Mic,
-                        actionLabel = "Discover more communities",
-                        onAction = onDiscover,
-                    )
-                }
+                    },
+                )
+                else -> FeedList(
+                    ui = communityUi,
+                    player = player,
+                    myId = vm.myId,
+                    actions = vm.actions(vm.communityFeed, onOpenCommunity, onOpenUser),
+                    header = if (joined.isEmpty()) null else { { item(key = "joined") { JoinedRow(joined, onOpenCommunity) } } },
+                    empty = {
+                        MessageBox(
+                            "No posts yet",
+                            "Posts from your communities will appear here. Be the first: tap Record.",
+                            Icons.Outlined.Mic,
+                            actionLabel = "Discover more communities",
+                            onAction = onDiscover,
+                        )
+                    },
+                )
             }
         }
     }
 }
 
 @Composable
-fun RecordPlaceholder() = MessageBox(
-    "Recording is on the way",
-    "Soon you'll record, clean up and publish voice posts from here.",
-    Icons.Outlined.Mic,
-)
+private fun JoinedRow(joined: List<Community>, onOpenCommunity: (String) -> Unit) {
+    Column {
+        Text(
+            "Your communities",
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(start = 16.dp, top = 10.dp, bottom = 8.dp),
+        )
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            items(joined, key = { it.id }) { c ->
+                Column(
+                    Modifier.width(72.dp).clickable { onOpenCommunity(c.id) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    CommunityIcon(c.iconUrl, c.name, 60.dp)
+                    Text(
+                        c.name,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+    }
+}
 
 @Composable
 fun ChatsPlaceholder() = MessageBox(

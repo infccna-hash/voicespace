@@ -109,4 +109,37 @@ class RepositoryTest {
         assertTrue(!ProfileRepository(client("""[{"id":"someone"}]""")).isHandleAvailable("sam", "me"))
         assertTrue(requests.single().decodedQuery.contains("handle=eq.sam"))
     }
+
+    @Test
+    fun `community feed calls the rpc with paging and decodes embedded author, community and stats`() = runTest {
+        val json = """[{"id":"p1","community_id":"c1","author_id":"u1","title":"Hi","audio_path":"u1/a.m4a",
+            "duration_ms":8000,"waveform":[0.1,1.0],"moderation_status":"ok","created_at":"2026-12-07T10:00:00+00:00",
+            "author_handle":"carol","author_avatar_url":null,"community_name":"Tech Talk","community_icon_url":null,
+            "reactions":3,"comments":1}]"""
+        val repo = app.voicespace.data.post.PostRepository(client(json))
+
+        val posts = repo.feed(app.voicespace.data.post.Feed.Community("c1", app.voicespace.data.post.FeedSort.TOP), offset = 20)
+
+        val p = posts.single()
+        assertEquals("carol", p.authorHandle)
+        assertEquals("Tech Talk", p.communityName)
+        assertEquals(3, p.reactions)
+        assertEquals(8000L, p.durationMs)
+        assertEquals(listOf(0.1f, 1.0f), p.waveform)
+        val req = requests.single()
+        assertEquals("/rest/v1/rpc/community_posts", req.url.encodedPath)
+        val body = req.bodyText()
+        assertTrue(body, body.contains("\"cid\":\"c1\"") && body.contains("\"sort\":\"top\"") &&
+            body.contains("\"lim\":20") && body.contains("\"off\":20"))
+    }
+
+    @Test
+    fun `following feed tolerates missing optional fields`() = runTest {
+        val json = """[{"id":"p2","community_id":"c1","author_id":"u2","audio_path":"u2/b.m4a","duration_ms":1500,
+            "created_at":"2026-12-07T10:00:00+00:00","author_handle":null}]"""
+        val posts = app.voicespace.data.post.PostRepository(client(json)).feed(app.voicespace.data.post.Feed.Following)
+        assertEquals(null, posts.single().authorHandle)
+        assertEquals(0, posts.single().reactions)
+        assertEquals("/rest/v1/rpc/following_posts", requests.single().url.encodedPath)
+    }
 }

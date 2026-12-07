@@ -111,6 +111,14 @@ select pg_temp.must_fail($$insert into public.posts (community_id, author_id, au
 select pg_temp.must_fail($$insert into public.posts (community_id, author_id, audio_path, duration_ms)
                            values ('10000000-0000-0000-0000-000000000001', auth.uid(), '00000000-0000-0000-0000-00000000000c/x.m4a', 5000)$$,
                          'cannot reference audio in another user''s folder');
+-- The moderation rules below are tested with the temporary auto-approval (phase 2–6) paused.
+select pg_temp.as_admin();
+do $$ begin
+  if exists (select 1 from pg_trigger where tgname = 'posts_auto_approve') then
+    alter table public.posts disable trigger posts_auto_approve;
+  end if;
+end $$;
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
 insert into public.posts (id, community_id, author_id, audio_path, duration_ms)
 values ('20000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', auth.uid(),
         '00000000-0000-0000-0000-00000000000a/p1.m4a', 5000);
@@ -140,6 +148,49 @@ select pg_temp.check(not exists (select 1 from public.posts where id = '20000000
                      'banned member cannot see community posts');
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
 delete from public.blocks where blocker_id = auth.uid();
+select pg_temp.as_admin();
+do $$ begin
+  if exists (select 1 from pg_trigger where tgname = 'posts_auto_approve') then
+    alter table public.posts enable trigger posts_auto_approve;
+  end if;
+end $$;
+
+-- ── feeds (and the temporary auto-approval)
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+insert into public.posts (id, community_id, author_id, audio_path, duration_ms, title)
+values ('20000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-000000000001', auth.uid(),
+        '00000000-0000-0000-0000-00000000000c/p2.m4a', 8000, 'Carol speaks');
+select pg_temp.check((select moderation_status from public.posts where id = '20000000-0000-0000-0000-000000000002') = 'ok',
+                     'new post auto-approved (temporary, until phase 7)');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select pg_temp.check((select array_agg(id::text order by created_at desc, id)
+                        from public.community_posts('10000000-0000-0000-0000-000000000001'))
+                     = array['20000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000002'],
+                     'community feed lists visible posts, newest first');
+select pg_temp.check((select count(*) from public.community_posts('10000000-0000-0000-0000-000000000001', 'top')) = 2,
+                     'community top feed works');
+select pg_temp.check((select count(*) from public.community_posts('10000000-0000-0000-0000-000000000001', 'new', 1, 1)) = 1,
+                     'feed paging');
+select pg_temp.check((select count(*) from public.my_communities_posts()) = 2, 'joined-communities feed');
+select pg_temp.check((select count(*) from public.following_posts()) = 0, 'following feed empty before following');
+insert into public.follows (follower_id, followee_id) values (auth.uid(), '00000000-0000-0000-0000-00000000000c');
+select pg_temp.check((select array_agg(id::text) from public.following_posts())
+                     = array['20000000-0000-0000-0000-000000000002'], 'following feed shows followed author');
+insert into public.blocks (blocker_id, blocked_id) values (auth.uid(), '00000000-0000-0000-0000-00000000000c');
+select pg_temp.check((select count(*) from public.following_posts()) = 0, 'feeds respect blocks');
+select pg_temp.check((select author_handle from public.post_feed where id = '20000000-0000-0000-0000-000000000001') = 'alice',
+                     'post_feed carries author handle');
+delete from public.blocks where blocker_id = auth.uid();
+delete from public.follows where follower_id = auth.uid() and followee_id = '00000000-0000-0000-0000-00000000000c';
+-- C is a plain member (moderators see everything in their community, blocked or not).
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+insert into public.blocks (blocker_id, blocked_id) values (auth.uid(), '00000000-0000-0000-0000-00000000000a');
+select pg_temp.check(not exists (select 1 from public.post_feed where author_id = '00000000-0000-0000-0000-00000000000a'),
+                     'post_feed view respects blocks');
+delete from public.blocks where blocker_id = auth.uid();
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+select pg_temp.check((select count(*) from public.community_posts('10000000-0000-0000-0000-000000000001')) = 0,
+                     'banned member gets empty community feed');
 
 -- ── chat
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');

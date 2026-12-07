@@ -36,7 +36,9 @@ import app.voicespace.ui.communities.DiscoverScreen
 import app.voicespace.ui.communities.MembersScreen
 import app.voicespace.ui.home.ChatsPlaceholder
 import app.voicespace.ui.home.HomeScreen
-import app.voicespace.ui.home.RecordPlaceholder
+import app.voicespace.ui.record.RecordScreen
+import app.voicespace.ui.feed.MiniPlayer
+import androidx.compose.foundation.layout.Column
 import app.voicespace.ui.profile.EditProfileScreen
 import app.voicespace.ui.profile.ProfileScreen
 import app.voicespace.ui.settings.SettingsScreen
@@ -74,6 +76,8 @@ fun MainScaffold() {
 
     Scaffold(
         bottomBar = {
+            Column {
+            MiniPlayer()
             if (showBar) NavigationBar {
                 tabs.forEach { tab ->
                     val selected = destination?.hierarchy?.any { it.hasRoute(tab.routeClass) } == true
@@ -95,16 +99,24 @@ fun MainScaffold() {
                     )
                 }
             }
+            }
         },
     ) { padding ->
         val openCommunity: (String) -> Unit = { nav.navigate(CommunityRoute(it)) }
         val openUser: (String) -> Unit = { nav.navigate(UserProfileRoute(it)) }
         NavHost(nav, startDestination = HomeRoute, modifier = Modifier.padding(padding)) {
-            composable<HomeRoute> { HomeScreen(onOpenCommunity = openCommunity, onDiscover = { nav.navigate(DiscoverRoute) }) }
+            composable<HomeRoute> {
+                HomeScreen(onOpenCommunity = openCommunity, onOpenUser = openUser, onDiscover = { nav.navigate(DiscoverRoute) })
+            }
             composable<DiscoverRoute> {
                 DiscoverScreen(onOpenCommunity = openCommunity, onCreate = { nav.navigate(CreateCommunityRoute) })
             }
-            composable<RecordRoute> { RecordPlaceholder() }
+            composable<RecordRoute> {
+                RecordScreen(
+                    onPublished = { communityId -> nav.navigate(CommunityRoute(communityId)) },
+                    onDiscover = { nav.navigate(DiscoverRoute) },
+                )
+            }
             composable<ChatsRoute> { ChatsPlaceholder() }
             composable<MyProfileRoute> {
                 ProfileScreen(
@@ -128,6 +140,13 @@ fun MainScaffold() {
                 CommunityScreen(
                     onBack = { nav.popBackStack() },
                     onMembers = { id -> nav.navigate(MembersRoute(id)) },
+                    onOpenUser = openUser,
+                    onRecord = {
+                        nav.navigate(RecordRoute) {
+                            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                        }
+                    },
                 )
             }
             composable<MembersRoute> { MembersScreen(onBack = { nav.popBackStack() }, onOpenUser = openUser) }
