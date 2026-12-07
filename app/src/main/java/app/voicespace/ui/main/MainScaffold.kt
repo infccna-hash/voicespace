@@ -115,6 +115,7 @@ fun MainScaffold() {
                 RecordScreen(
                     onPublished = { communityId -> nav.navigate(CommunityRoute(communityId)) },
                     onDiscover = { nav.navigate(DiscoverRoute) },
+                    onLeave = { nav.popBackStack() },
                 )
             }
             composable<ChatsRoute> { ChatsPlaceholder() }

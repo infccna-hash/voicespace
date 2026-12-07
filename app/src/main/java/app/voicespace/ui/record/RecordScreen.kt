@@ -2,7 +2,11 @@ package app.voicespace.ui.record
 
 import android.Manifest
 import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -68,6 +72,7 @@ import app.voicespace.ui.feed.Waveform
 fun RecordScreen(
     onPublished: (communityId: String) -> Unit,
     onDiscover: () -> Unit,
+    onLeave: () -> Unit,
     vm: RecordViewModel = hiltViewModel(),
 ) {
     val ui by vm.ui.collectAsStateWithLifecycle()
@@ -81,6 +86,21 @@ fun RecordScreen(
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             vm.startRecording()
         } else askMic.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    // Going back with an unpublished recording asks first, so it isn't lost by accident.
+    var confirmDiscard by remember { mutableStateOf(false) }
+    BackHandler(enabled = ui.phase == RecordPhase.REVIEW || ui.phase == RecordPhase.RECORDING) { confirmDiscard = true }
+    if (confirmDiscard) {
+        AlertDialog(
+            onDismissRequest = { confirmDiscard = false },
+            title = { Text("Discard this recording?") },
+            text = { Text("It hasn't been published and will be lost.") },
+            confirmButton = {
+                TextButton(onClick = { confirmDiscard = false; vm.stopRecording(); vm.discard(); onLeave() }) { Text("Discard") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Keep editing") } },
+        )
     }
 
     LaunchedEffect(ui.published) {
@@ -223,6 +243,9 @@ private fun ReviewPanel(ui: RecordUi, vm: RecordViewModel) {
             onValueChange = { r -> vm.setTrim(r.start.toLong(), r.endInclusive.toLong()) },
             valueRange = 0f..clip.toFloat(),
             enabled = !busy,
+            // The handles sit near the screen edges, where the system back gesture lives.
+            // Without this, dragging the start handle can close the screen.
+            modifier = Modifier.systemGestureExclusion(),
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(Formatters.duration(ui.trimStartMs), style = MaterialTheme.typography.labelMedium)
