@@ -88,6 +88,8 @@ fun MessageBox(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    secondaryLabel: String? = null,
+    onSecondary: (() -> Unit)? = null,
 ) {
     Column(
         modifier.fillMaxSize().padding(32.dp),
@@ -111,6 +113,9 @@ fun MessageBox(
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(20.dp))
             TextButton(onClick = onAction) { Text(actionLabel) }
+        }
+        if (secondaryLabel != null && onSecondary != null) {
+            TextButton(onClick = onSecondary) { Text(secondaryLabel) }
         }
     }
 }

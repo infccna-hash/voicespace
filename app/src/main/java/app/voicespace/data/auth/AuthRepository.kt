@@ -58,7 +58,19 @@ class AuthRepository @Inject constructor(private val supabase: SupabaseClient) {
     }
 
     suspend fun signOut() {
-        supabase.auth.signOut()
+        // Local first: works offline and when the account no longer exists on the server.
+        runCatching { supabase.auth.signOut() }.onFailure { supabase.auth.signOut(SignOutScope.LOCAL) }
+    }
+
+    /**
+     * False only when the server says this session's account is gone (deleted, or banned),
+     * not on network errors, so a flaky connection never signs anyone out.
+     */
+    suspend fun accountExists(): Boolean = try {
+        supabase.auth.retrieveUserForCurrentSession(updateSession = true)
+        true
+    } catch (e: io.github.jan.supabase.exceptions.RestException) {
+        e.statusCode !in setOf(401, 403, 404)
     }
 
     /** Deletes the account and all its data server-side, then clears the local session. */

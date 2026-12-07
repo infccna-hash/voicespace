@@ -9,4 +9,5 @@ import javax.inject.Inject
 class SessionViewModel @Inject constructor(private val session: SessionManager) : ViewModel() {
     val state = session.state
     fun refresh() = session.refresh()
+    fun signOut() = session.signOut()
 }

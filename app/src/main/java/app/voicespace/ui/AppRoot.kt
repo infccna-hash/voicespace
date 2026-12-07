@@ -56,6 +56,8 @@ fun AppRoot(vm: SessionViewModel = hiltViewModel()) {
                     icon = Icons.Outlined.CloudOff,
                     actionLabel = "Try again",
                     onAction = vm::refresh,
+                    secondaryLabel = "Sign out",
+                    onSecondary = vm::signOut,
                 )
             }
         }

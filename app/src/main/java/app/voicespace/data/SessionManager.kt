@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -69,10 +70,21 @@ class SessionManager @Inject constructor(
         refreshTick.value++
     }
 
+    fun signOut() {
+        scope.launch { safeCall { auth.signOut() } }
+    }
+
     private suspend fun resolveSignedIn(): AppState {
         val uid = auth.currentUserId ?: return AppState.SignedOut
         return safeCall {
-            var profile = profiles.getProfile(uid) ?: error("Your profile is still being created. Try again.")
+            var profile = profiles.getProfile(uid) ?: run {
+                // No profile: either it's being created, or the account was deleted elsewhere.
+                if (!auth.accountExists()) {
+                    auth.signOut()
+                    return@safeCall AppState.SignedOut
+                }
+                error("Your profile is still being created. Try again.")
+            }
             if (!profile.birthYearVerified) {
                 // The person passed the age gate before creating the account: confirm it now.
                 val pending = ageGate.pendingBirthDate ?: return@safeCall AppState.NeedsAgeConfirmation
