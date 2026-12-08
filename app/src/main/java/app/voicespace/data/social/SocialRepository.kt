@@ -3,6 +3,7 @@ package app.voicespace.data.social
 import app.voicespace.data.ProfileSummary
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.query.Count
 import io.github.jan.supabase.postgrest.query.Order
@@ -60,6 +61,23 @@ data class Comment(
 ) {
     val handle: String get() = profiles?.handle ?: "someone"
 }
+
+@Serializable
+data class ReportedItem(
+    @SerialName("target_type") val targetType: String,
+    @SerialName("target_id") val targetId: String,
+    @SerialName("post_id") val postId: String,
+    @SerialName("author_id") val authorId: String,
+    @SerialName("author_handle") val authorHandle: String? = null,
+    @SerialName("audio_path") val audioPath: String,
+    @SerialName("duration_ms") val durationMs: Long,
+    val title: String? = null,
+    @SerialName("moderation_status") val moderationStatus: String,
+    val reasons: List<String> = emptyList(),
+    val details: List<String> = emptyList(),
+    val reports: Int = 0,
+    @SerialName("first_reported") val firstReported: String,
+)
 
 data class FollowCounts(val followers: Long, val following: Long, val posts: Long)
 
@@ -194,6 +212,21 @@ class SocialRepository @Inject constructor(private val supabase: SupabaseClient)
             details?.trim()?.take(500)?.ifBlank { null }?.let { put("details", it) }
         })
     }
+
+    // ── moderation (community moderators; migration 11)
+
+    suspend fun communityReports(communityId: String): List<ReportedItem> =
+        supabase.postgrest.rpc("community_reports", buildJsonObject { put("cid", communityId) }).decodeList()
+
+    /** [remove] = take it down; otherwise keep it (restores it if it was auto-hidden). Closes its reports. */
+    suspend fun resolveReports(item: ReportedItem, remove: Boolean) {
+        supabase.postgrest.rpc("resolve_reports", buildJsonObject {
+            put("target_kind", item.targetType); put("target", item.targetId); put("decision", if (remove) "remove" else "keep")
+        })
+    }
+
+    suspend fun reportedAudioUrl(item: ReportedItem): String =
+        supabase.storage.from(if (item.targetType == "comment") COMMENT_BUCKET else "post-audio").createSignedUrl(item.audioPath, 2.hours)
 
     // ── feed controls
 

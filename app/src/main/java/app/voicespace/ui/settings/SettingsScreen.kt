@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -68,6 +70,8 @@ class SettingsViewModel @Inject constructor(
     private val posts: PostRepository,
     private val social: app.voicespace.data.social.SocialRepository,
     private val communities: app.voicespace.data.community.CommunityRepository,
+    private val export: app.voicespace.data.social.DataExport,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
     supabase: SupabaseClient,
 ) : ViewModel() {
     private val _ui = MutableStateFlow(SettingsUi(email = supabase.auth.currentUserOrNull()?.email))
@@ -87,6 +91,20 @@ class SettingsViewModel @Inject constructor(
             val muted = social.mutedCommunities(me).mapNotNull { id -> runCatching { communities.get(id) }.getOrNull() }
             blocked to muted
         }.onSuccess { (b, m) -> _ui.update { it.copy(blocked = b, muted = m) } }
+    }
+
+    /** Writes the "Download my data" JSON to the file the person picked. */
+    fun exportTo(uri: android.net.Uri) {
+        _ui.update { it.copy(busy = true, error = null, message = null) }
+        viewModelScope.launch {
+            safeCall {
+                val json = export.build(auth.requireUserId(), _ui.value.email)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray()) } ?: error("Couldn't write the file")
+                }
+            }.onSuccess { _ui.update { it.copy(busy = false, message = "Your data was saved.") } }
+                .onFailure { e -> _ui.update { it.copy(busy = false, error = e.userMessage()) } }
+        }
     }
 
     fun unblock(userId: String) {
@@ -130,7 +148,10 @@ class SettingsViewModel @Inject constructor(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()) {
+fun SettingsScreen(onBack: () -> Unit, onOpenLegal: (String) -> Unit = {}, vm: SettingsViewModel = hiltViewModel()) {
+    val saveExport = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri -> if (uri != null) vm.exportTo(uri) }
     val ui by vm.ui.collectAsStateWithLifecycle()
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
@@ -202,6 +223,21 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()) 
                     leadingContent = { app.voicespace.ui.common.CommunityIcon(c.iconUrl, c.name, 32.dp) },
                     trailingContent = { TextButton(onClick = { vm.unmute(c.id) }) { Text("Unmute") } },
                     modifier = Modifier.padding(start = 24.dp),
+                )
+            }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            SectionTitle("Your data & legal")
+            ListItem(
+                headlineContent = { Text("Download my data") },
+                supportingContent = { Text("Your profile, posts, comments, messages, listening history and more, as one file.") },
+                leadingContent = { Icon(Icons.Outlined.Download, null) },
+                modifier = Modifier.clickable(enabled = !ui.busy) { saveExport.launch("voicespace-my-data.json") },
+            )
+            app.voicespace.ui.legal.LegalDoc.entries.forEach { d ->
+                ListItem(
+                    headlineContent = { Text(d.title) },
+                    leadingContent = { Icon(Icons.Outlined.Description, null) },
+                    modifier = Modifier.clickable { onOpenLegal(d.key) },
                 )
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))

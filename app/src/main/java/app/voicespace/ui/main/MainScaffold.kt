@@ -90,6 +90,8 @@ import kotlin.reflect.KClass
 @Serializable object DriveRoute
 @Serializable data class ConversationRoute(val conversationId: String)
 @Serializable object NewChatRoute
+@Serializable data class ModQueueRoute(val communityId: String)
+@Serializable data class LegalRoute(val doc: String)
 
 private data class Tab(val route: Any, val routeClass: KClass<*>, val label: String, val icon: ImageVector, val selectedIcon: ImageVector)
 
@@ -193,6 +195,7 @@ fun MainScaffold() {
                 CommunityScreen(
                     onBack = { nav.popBackStack() },
                     onMembers = { id -> nav.navigate(MembersRoute(id)) },
+                    onReports = { id -> nav.navigate(ModQueueRoute(id)) },
                     onOpenUser = openUser,
                     onRecord = {
                         nav.navigate(RecordRoute) {
@@ -212,7 +215,13 @@ fun MainScaffold() {
             composable<EditProfileRoute> {
                 EditProfileScreen(onboarding = false, onDone = { nav.popBackStack() }, onBack = { nav.popBackStack() })
             }
-            composable<SettingsRoute> { SettingsScreen(onBack = { nav.popBackStack() }) }
+            composable<SettingsRoute> { SettingsScreen(onBack = { nav.popBackStack() }, onOpenLegal = { nav.navigate(LegalRoute(it)) }) }
+            composable<ModQueueRoute> { entry ->
+                app.voicespace.ui.communities.ModQueueScreen(entry.toRoute<ModQueueRoute>().communityId, onBack = { nav.popBackStack() }, onOpenUser = openUser)
+            }
+            composable<LegalRoute> { entry ->
+                app.voicespace.ui.legal.LegalScreen(app.voicespace.ui.legal.LegalDoc.from(entry.toRoute<LegalRoute>().doc), onBack = { nav.popBackStack() })
+            }
             composable<DriveRoute> { app.voicespace.ui.drive.DriveScreen(onExit = { nav.popBackStack() }) }
         }
     }

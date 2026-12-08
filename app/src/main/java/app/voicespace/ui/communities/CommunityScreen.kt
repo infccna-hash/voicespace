@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Mic
@@ -153,6 +154,7 @@ fun CommunityScreen(
     onMembers: (String) -> Unit,
     onOpenUser: (String) -> Unit,
     onRecord: () -> Unit,
+    onReports: (String) -> Unit = {},
     vm: CommunityViewModel = hiltViewModel(),
 ) {
     val ui by vm.ui.collectAsStateWithLifecycle()
@@ -167,6 +169,9 @@ fun CommunityScreen(
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
             actions = {
                 if (ui.community != null) {
+                    if (ui.role?.canModerate == true) IconButton(onClick = { onReports(vm.communityId) }) {
+                        Icon(Icons.Outlined.Shield, "Reports to review")
+                    }
                     IconButton(onClick = { onMembers(vm.communityId) }) { Icon(Icons.Outlined.Groups, "Members") }
                 }
             },

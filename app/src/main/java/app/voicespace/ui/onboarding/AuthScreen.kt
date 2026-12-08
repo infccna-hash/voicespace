@@ -238,6 +238,18 @@ fun AuthScreen(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.width(320.dp),
                 )
+                var reading by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<app.voicespace.ui.legal.LegalDoc?>(null) }
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.Center, modifier = Modifier.width(320.dp)) {
+                    app.voicespace.ui.legal.LegalDoc.entries.forEach { d -> TextButton(onClick = { reading = d }) { Text(d.title) } }
+                }
+                reading?.let { d ->
+                    androidx.compose.ui.window.Dialog(
+                        onDismissRequest = { reading = null },
+                        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+                    ) {
+                        androidx.compose.material3.Surface(Modifier.fillMaxSize()) { app.voicespace.ui.legal.LegalScreen(d, onBack = { reading = null }) }
+                    }
+                }
             }
         }
     }

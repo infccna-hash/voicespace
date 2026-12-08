@@ -326,5 +326,34 @@ select pg_temp.check((select unread = 0 and accepted from public.my_conversation
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
 select pg_temp.check(not exists (select 1 from public.my_conversations() where id = :'conv'), 'outsiders do not see the conversation');
 
+-- ── moderation (migration 11)
+select pg_temp.as_admin();
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-00000000000f', 'f@test'), ('00000000-0000-0000-0000-000000000010', 'g@test');
+select user_id as owner from public.community_members
+ where community_id = '10000000-0000-0000-0000-000000000001' and role = 'owner' limit 1 \gset
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000e');
+insert into public.reports (reporter_id, target_type, target_id, reason) values (auth.uid(), 'post', '30000000-0000-0000-0000-0000000000b2', 'spam');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000f');
+insert into public.reports (reporter_id, target_type, target_id, reason) values (auth.uid(), 'post', '30000000-0000-0000-0000-0000000000b2', 'hate');
+select pg_temp.as_admin();
+select pg_temp.check((select moderation_status = 'ok' from public.posts where id = '30000000-0000-0000-0000-0000000000b2'), 'two reports do not hide a post');
+select pg_temp.as_user('00000000-0000-0000-0000-000000000010');
+insert into public.reports (reporter_id, target_type, target_id, reason, details) values (auth.uid(), 'post', '30000000-0000-0000-0000-0000000000b2', 'spam', 'ads');
+select pg_temp.as_admin();
+select pg_temp.check((select moderation_status = 'hidden' from public.posts where id = '30000000-0000-0000-0000-0000000000b2'), 'three reporters hide a post for review');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000e');
+select pg_temp.must_fail($$select * from public.community_reports('10000000-0000-0000-0000-000000000001')$$, 'members cannot see the report queue');
+select pg_temp.must_fail($$select public.resolve_reports('post', '30000000-0000-0000-0000-0000000000b2', 'keep')$$, 'members cannot resolve reports');
+select pg_temp.as_user(:'owner');
+select pg_temp.check((select reports = 3 and 'hate' = any(reasons) and 'ads' = any(details)
+                        from public.community_reports('10000000-0000-0000-0000-000000000001')
+                       where target_id = '30000000-0000-0000-0000-0000000000b2'), 'moderators see grouped reports');
+select public.resolve_reports('post', '30000000-0000-0000-0000-0000000000b2', 'keep');
+select pg_temp.check(not exists (select 1 from public.community_reports('10000000-0000-0000-0000-000000000001')
+                                  where target_id = '30000000-0000-0000-0000-0000000000b2'), 'resolved reports leave the queue');
+select pg_temp.as_admin();
+select pg_temp.check((select moderation_status = 'ok' from public.posts where id = '30000000-0000-0000-0000-0000000000b2'), 'keep restores the post');
+select pg_temp.check((select bool_and(status = 'dismissed') from public.reports where target_id = '30000000-0000-0000-0000-0000000000b2'), 'keep dismisses the reports');
+
 \echo ALL RLS TESTS PASSED
 rollback;
