@@ -324,6 +324,18 @@ select pg_temp.check(not exists (select 1 from public.interactions where user_id
 select pg_temp.check(exists (select 1 from public.for_you(50) f where f.id = '30000000-0000-0000-0000-0000000000a1'),
                      'after a reset, heard posts come back');
 
+-- ── a listen after reacting still counts (migration 14); the app logs the reaction itself
+insert into public.reactions (post_id, user_id, type) values ('30000000-0000-0000-0000-0000000000a2', auth.uid(), 'fire');
+insert into public.interactions (user_id, post_id, event) values (auth.uid(), '30000000-0000-0000-0000-0000000000a2', 'react');
+select pg_temp.as_admin();
+select views as a2_views_before from public.post_stats where post_id = '30000000-0000-0000-0000-0000000000a2' \gset
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000e');
+insert into public.interactions (user_id, post_id, event, listen_ms) values (auth.uid(), '30000000-0000-0000-0000-0000000000a2', 'finish', 20000);
+select pg_temp.as_admin();
+select pg_temp.check((select views from public.post_stats where post_id = '30000000-0000-0000-0000-0000000000a2') = :a2_views_before + 1,
+                     'a listen right after reacting still counts as a view');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000e');
+
 -- ── chat list (migration 10)
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000e');
 select public.start_conversation(array['00000000-0000-0000-0000-00000000000c']::uuid[]) as conv \gset
