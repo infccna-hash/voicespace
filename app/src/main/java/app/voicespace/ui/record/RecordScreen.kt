@@ -63,6 +63,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Text
@@ -396,8 +397,10 @@ private fun LooksScreen(ui: RecordUi, vm: RecordViewModel, onNext: () -> Unit, o
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ToolSheet(tool: Tool, ui: RecordUi, vm: RecordViewModel, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Rift.Deep) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 20.dp)) {
+    // Opens straight to full height, and scrolls when the controls are taller than the screen
+    // (a sheet taller than the screen that can't scroll jitters at the top).
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Rift.Deep, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 20.dp)) {
             when (tool) {
                 Tool.BACKGROUND -> {
                     SheetTitle("Music & ambience", "Music dips while you talk and comes back in the pauses.")
