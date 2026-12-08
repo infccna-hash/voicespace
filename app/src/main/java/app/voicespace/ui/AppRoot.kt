@@ -6,8 +6,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CloudOff
-import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,7 +42,7 @@ fun AppRoot(vm: SessionViewModel = hiltViewModel()) {
                 AppState.NotConfigured -> MessageBox(
                     title = "Backend not configured",
                     body = "Add SUPABASE_URL and SUPABASE_ANON_KEY to local.properties and rebuild. See .env.example.",
-                    icon = Icons.Outlined.Settings,
+                    icon = Icons.Rounded.Settings,
                 )
                 AppState.AgeBlocked -> AgeBlockedScreen()
                 AppState.SignedOut -> OnboardingFlow()
@@ -53,7 +53,7 @@ fun AppRoot(vm: SessionViewModel = hiltViewModel()) {
                 is AppState.Error -> MessageBox(
                     title = "Couldn't load your account",
                     body = s.message,
-                    icon = Icons.Outlined.CloudOff,
+                    icon = Icons.Rounded.CloudOff,
                     actionLabel = "Try again",
                     onAction = vm::refresh,
                     secondaryLabel = "Sign out",

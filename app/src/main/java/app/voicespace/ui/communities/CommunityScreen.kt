@@ -11,11 +11,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -166,13 +165,13 @@ fun CommunityScreen(
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             title = {},
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
             actions = {
                 if (ui.community != null) {
                     if (ui.role?.canModerate == true) IconButton(onClick = { onReports(vm.communityId) }) {
-                        Icon(Icons.Outlined.Shield, "Reports to review")
+                        Icon(Icons.Rounded.Shield, "Reports to review")
                     }
-                    IconButton(onClick = { onMembers(vm.communityId) }) { Icon(Icons.Outlined.Groups, "Members") }
+                    IconButton(onClick = { onMembers(vm.communityId) }) { Icon(Icons.Rounded.Groups, "Members") }
                 }
             },
         )
@@ -203,11 +202,11 @@ fun CommunityScreen(
                         when {
                             ui.banned -> Text("You've been removed from this community.", color = MaterialTheme.colorScheme.error)
                             ui.role == null -> Button(onClick = vm::toggleMembership, enabled = !ui.busy) { Text("Join") }
-                            ui.role == MemberRole.OWNER -> AssistChip({}, label = { Text("Owner") }, leadingIcon = { Icon(Icons.Outlined.Shield, null) })
+                            ui.role == MemberRole.OWNER -> AssistChip({}, label = { Text("Owner") }, leadingIcon = { Icon(Icons.Rounded.Shield, null) })
                             else -> {
                                 OutlinedButton(onClick = vm::toggleMembership, enabled = !ui.busy) { Text("Joined · Leave") }
                                 if (ui.role == MemberRole.MODERATOR) {
-                                    AssistChip({}, label = { Text("Moderator") }, leadingIcon = { Icon(Icons.Outlined.Shield, null) })
+                                    AssistChip({}, label = { Text("Moderator") }, leadingIcon = { Icon(Icons.Rounded.Shield, null) })
                                 }
                             }
                         }
@@ -228,13 +227,13 @@ fun CommunityScreen(
                         actions = vm.actions(onOpenUser),
                         empty = {
                             if (ui.role != null) {
-                                MessageBox("No posts yet", "Be the first to say something here.", Icons.Outlined.Mic,
+                                MessageBox("No posts yet", "Be the first to say something here.", Icons.Rounded.Mic,
                                     actionLabel = "Record a post", onAction = onRecord)
                             } else {
                                 MessageBox(
                                     if (sort == 1) "No top posts this month" else "No posts yet",
                                     "Join to post and hear what people are saying.",
-                                    Icons.Outlined.Mic,
+                                    Icons.Rounded.Mic,
                                 )
                             }
                         },

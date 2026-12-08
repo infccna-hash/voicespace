@@ -19,8 +19,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -266,10 +266,10 @@ fun ConversationScreen(
                     modifier = Modifier.combinedClickable(onClick = { if (!group) others.firstOrNull()?.let { onOpenUser(it.userId) } }),
                 )
             },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
             actions = {
                 Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Chat options") }
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Chat options") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         others.forEach { o ->
                             if (group) DropdownMenuItem(text = { Text("View @${o.profiles?.handle}") }, onClick = { menu = false; onOpenUser(o.userId) })

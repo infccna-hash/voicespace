@@ -9,8 +9,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -113,7 +113,7 @@ fun AgeGateScreen(
 
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(24.dp)) {
         if (onBack != null) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
         } else Spacer(Modifier.height(48.dp))
         Spacer(Modifier.height(24.dp))
         // Neutral wording: we don't tell people which age passes.
@@ -129,7 +129,7 @@ fun AgeGateScreen(
             onClick = { showPicker = true },
             modifier = Modifier.fillMaxWidth().height(56.dp),
         ) {
-            Icon(Icons.Outlined.CalendarMonth, null)
+            Icon(Icons.Rounded.CalendarMonth, null)
             Spacer(Modifier.padding(4.dp))
             Text(ui.birthDate?.format(formatter) ?: "Select date of birth")
         }
@@ -177,6 +177,6 @@ fun AgeBlockedScreen() {
     app.voicespace.ui.common.MessageBox(
         title = "Sorry, you can't use VoiceSpace",
         body = "Based on the information you gave, you're not eligible to use VoiceSpace.",
-        icon = Icons.Outlined.CalendarMonth,
+        icon = Icons.Rounded.CalendarMonth,
     )
 }

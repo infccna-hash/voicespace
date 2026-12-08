@@ -17,12 +17,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.EmojiEmotions
-import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.EmojiEmotions
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -114,11 +114,11 @@ fun PostCard(
                     }
                 }
                 Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Post options") }
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Post options") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         if (isMine) DropdownMenuItem(
                             text = { Text("Delete post") },
-                            leadingIcon = { Icon(Icons.Outlined.Delete, null) },
+                            leadingIcon = { Icon(Icons.Rounded.Delete, null) },
                             onClick = { menu = false; confirmDelete = true },
                         ) else {
                             DropdownMenuItem(text = { Text("Report post") }, onClick = { menu = false; onReport() })
@@ -138,8 +138,8 @@ fun PostCard(
                 FilledIconButton(onClick = onPlay, shape = CircleShape, modifier = Modifier.size(44.dp)) {
                     when {
                         isCurrent && player.isLoading -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        isCurrent && player.isPlaying -> Icon(Icons.Filled.Pause, "Pause")
-                        else -> Icon(Icons.Filled.PlayArrow, "Play")
+                        isCurrent && player.isPlaying -> Icon(Icons.Rounded.Pause, "Pause")
+                        else -> Icon(Icons.Rounded.PlayArrow, "Play")
                     }
                 }
                 Spacer(Modifier.width(10.dp))
@@ -165,8 +165,8 @@ fun PostCard(
                     .padding(horizontal = 4.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
-                Count(Icons.Outlined.EmojiEmotions, post.reactions, "reactions")
-                Count(Icons.Outlined.ChatBubbleOutline, post.comments, "comments")
+                Count(Icons.Rounded.EmojiEmotions, post.reactions, "reactions")
+                Count(Icons.Rounded.ChatBubbleOutline, post.comments, "comments")
             }
         }
     }

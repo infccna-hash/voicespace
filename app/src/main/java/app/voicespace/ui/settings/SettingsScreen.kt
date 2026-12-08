@@ -7,14 +7,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.automirrored.outlined.VolumeOff
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.outlined.DeleteForever
-import androidx.compose.material.icons.outlined.Email
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,8 +42,8 @@ import app.voicespace.core.safeCall
 import app.voicespace.core.userMessage
 import app.voicespace.data.auth.AuthRepository
 import app.voicespace.data.post.PostRepository
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material3.Switch
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.jan.supabase.SupabaseClient
@@ -159,18 +159,18 @@ fun SettingsScreen(onBack: () -> Unit, onOpenLegal: (String) -> Unit = {}, vm: S
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text("Settings") },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
         )
         Column(Modifier.verticalScroll(rememberScrollState())) {
             SectionTitle("Account")
             ListItem(
                 headlineContent = { Text("Email") },
                 supportingContent = { Text(ui.email ?: "—") },
-                leadingContent = { Icon(Icons.Outlined.Email, null) },
+                leadingContent = { Icon(Icons.Rounded.Email, null) },
             )
             ListItem(
                 headlineContent = { Text("Sign out") },
-                leadingContent = { Icon(Icons.AutoMirrored.Outlined.Logout, null) },
+                leadingContent = { Icon(Icons.AutoMirrored.Rounded.Logout, null) },
                 modifier = Modifier.clickable(enabled = !ui.busy, onClick = vm::signOut),
             )
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
@@ -187,13 +187,13 @@ fun SettingsScreen(onBack: () -> Unit, onOpenLegal: (String) -> Unit = {}, vm: S
                 supportingContent = {
                     Text(if (ui.personalised) "On" else "Off: you get fresh, popular posts. Listening still stops repeats.")
                 },
-                leadingContent = { Icon(Icons.Outlined.AutoAwesome, null) },
+                leadingContent = { Icon(Icons.Rounded.AutoAwesome, null) },
                 trailingContent = { Switch(checked = ui.personalised, onCheckedChange = vm::setPersonalised) },
             )
             ListItem(
                 headlineContent = { Text("Reset my recommendations") },
                 supportingContent = { Text("Forget my listening history and start fresh.") },
-                leadingContent = { Icon(Icons.Outlined.RestartAlt, null) },
+                leadingContent = { Icon(Icons.Rounded.RestartAlt, null) },
                 modifier = Modifier.clickable(enabled = !ui.busy) { confirmReset = true },
             )
             ui.message?.let { Text(it, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
@@ -202,7 +202,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenLegal: (String) -> Unit = {}, vm: S
             ListItem(
                 headlineContent = { Text("Blocked accounts") },
                 supportingContent = { Text(if (ui.blocked.isEmpty()) "Nobody. Block someone from their profile or a post's ⋮ menu." else "${ui.blocked.size} blocked") },
-                leadingContent = { Icon(Icons.Outlined.Block, null) },
+                leadingContent = { Icon(Icons.Rounded.Block, null) },
             )
             ui.blocked.forEach { b ->
                 ListItem(
@@ -215,7 +215,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenLegal: (String) -> Unit = {}, vm: S
             ListItem(
                 headlineContent = { Text("Muted communities") },
                 supportingContent = { Text(if (ui.muted.isEmpty()) "None. Muted communities don't appear in For You." else "Hidden from For You") },
-                leadingContent = { Icon(Icons.AutoMirrored.Outlined.VolumeOff, null) },
+                leadingContent = { Icon(Icons.AutoMirrored.Rounded.VolumeOff, null) },
             )
             ui.muted.forEach { c ->
                 ListItem(
@@ -230,13 +230,13 @@ fun SettingsScreen(onBack: () -> Unit, onOpenLegal: (String) -> Unit = {}, vm: S
             ListItem(
                 headlineContent = { Text("Download my data") },
                 supportingContent = { Text("Your profile, posts, comments, messages, listening history and more, as one file.") },
-                leadingContent = { Icon(Icons.Outlined.Download, null) },
+                leadingContent = { Icon(Icons.Rounded.Download, null) },
                 modifier = Modifier.clickable(enabled = !ui.busy) { saveExport.launch("voicespace-my-data.json") },
             )
             app.voicespace.ui.legal.LegalDoc.entries.forEach { d ->
                 ListItem(
                     headlineContent = { Text(d.title) },
-                    leadingContent = { Icon(Icons.Outlined.Description, null) },
+                    leadingContent = { Icon(Icons.Rounded.Description, null) },
                     modifier = Modifier.clickable { onOpenLegal(d.key) },
                 )
             }
@@ -244,7 +244,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenLegal: (String) -> Unit = {}, vm: S
             ListItem(
                 headlineContent = { Text("Delete account") },
                 supportingContent = { Text("Permanently delete your profile, voice posts, comments and messages.") },
-                leadingContent = { Icon(Icons.Outlined.DeleteForever, null) },
+                leadingContent = { Icon(Icons.Rounded.DeleteForever, null) },
                 colors = ListItemDefaults.colors(
                     headlineColor = MaterialTheme.colorScheme.error,
                     leadingIconColor = MaterialTheme.colorScheme.error,

@@ -4,7 +4,7 @@
 
 All the code is on GitHub (`infccna-hash/voicespace`). The latest phone app is `~/VoiceSpace.apk`.
 
-Automated checks: the app builds, the 81 app tests and 77 database tests pass, and the welcome screen was checked on an emulator. Most screens haven't been tried on a real phone yet.
+Automated checks: the app builds, the 81 app tests and 78 database tests pass, and the welcome screen was checked on an emulator. Most screens haven't been tried on a real phone yet.
 
 ---
 
@@ -23,6 +23,7 @@ Automated checks: the app builds, the 81 app tests and 77 database tests pass, a
 
 ### 3. Design: "from another dimension"
 - Rift look: dark space colours, glowing violet, cyan and magenta, new fonts (Unbounded + Inter)
+- One icon family everywhere: rounded line icons lit with the Rift gradient (no emoji)
 - New app icon and logo, welcome screen with a "breathing" logo
 - Floating bottom menu with a glowing record button
 
@@ -94,6 +95,7 @@ Automated checks: the app builds, the 81 app tests and 77 database tests pass, a
 ### Needs you
 1. **Supabase**
    - [x] Run SQL files 07–11
+   - [ ] Run SQL file 12 (`20261208000012_envelope_size.sql`): lets 2-minute posts through
    - [ ] Authentication → URL Configuration → Redirect URLs → add `voicespace://login-callback`
      (fixes the "localhost" email link)
 2. **Test on your phone** and send screenshots of anything wrong
@@ -135,5 +137,6 @@ Automated checks: the app builds, the 81 app tests and 77 database tests pass, a
 | `20261207000009_for_you.sql` | For You algorithm |
 | `20261208000010_chat_list.sql` | Chat list with unread counts |
 | `20261208000011_moderation.sql` | Reports screen and auto-hide |
+| `20261208000012_envelope_size.sql` | Room for the visual data of 2-minute posts |
 
 All of them are also combined in `supabase/all_in_one.sql`.

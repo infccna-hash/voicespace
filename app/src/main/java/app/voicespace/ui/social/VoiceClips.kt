@@ -21,11 +21,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -199,13 +199,13 @@ fun VoiceComposer(
                     Box(
                         Modifier.size(36.dp).background(Brush.radialGradient(listOf(Rift.Violet, Rift.Magenta)), CircleShape),
                         contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.Filled.Mic, null, tint = Rift.Starlight, modifier = Modifier.size(20.dp)) }
+                    ) { Icon(Icons.Rounded.Mic, null, tint = Rift.Starlight, modifier = Modifier.size(20.dp)) }
                     Spacer(Modifier.width(12.dp))
                     Text(idleLabel, color = if (enabled) Rift.Haze else Rift.Muted, style = MaterialTheme.typography.bodyMedium)
                 }
             }
             ComposerPhase.RECORDING -> {
-                IconButton(onClick = onCancel) { Icon(Icons.Filled.Close, "Cancel recording", tint = Rift.Haze) }
+                IconButton(onClick = onCancel) { Icon(Icons.Rounded.Close, "Cancel recording", tint = Rift.Haze) }
                 val pulse by animateFloatAsState(1f + level.coerceIn(0f, 1f) * 0.6f, label = "pulse")
                 Box(Modifier.size(12.dp).scale(pulse).background(Rift.Magenta, CircleShape))
                 Spacer(Modifier.width(10.dp))
@@ -217,7 +217,7 @@ fun VoiceComposer(
                     Modifier.size(44.dp).clip(CircleShape).background(Rift.Cyan).clickable(onClick = onSend)
                         .semantics { contentDescription = "Send"; role = Role.Button },
                     contentAlignment = Alignment.Center,
-                ) { Icon(Icons.AutoMirrored.Filled.Send, null, tint = Rift.Void) }
+                ) { Icon(Icons.AutoMirrored.Rounded.Send, null, tint = Rift.Void) }
             }
             ComposerPhase.SENDING -> {
                 Spacer(Modifier.width(12.dp))
@@ -247,7 +247,7 @@ fun ClipBubble(
             contentAlignment = Alignment.Center,
         ) {
             if (isThis && state.loading) CircularProgressIndicator(Modifier.size(18.dp), color = tint, strokeWidth = 2.dp)
-            else Icon(if (isThis && state.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, null, tint = tint)
+            else Icon(if (isThis && state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = tint)
         }
         Spacer(Modifier.width(8.dp))
         Waveform(

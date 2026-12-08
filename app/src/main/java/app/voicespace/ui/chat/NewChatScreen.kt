@@ -1,5 +1,7 @@
 package app.voicespace.ui.chat
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,7 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -110,7 +112,7 @@ fun NewChatScreen(onBack: () -> Unit, onOpened: (String) -> Unit, vm: NewChatVie
     Column(Modifier.fillMaxSize().imePadding()) {
         TopAppBar(
             title = { Text("New chat") },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
         )
         Column(Modifier.padding(horizontal = 16.dp)) {
             OutlinedTextField(
@@ -121,7 +123,7 @@ fun NewChatScreen(onBack: () -> Unit, onOpened: (String) -> Unit, vm: NewChatVie
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 8.dp)) {
                     ui.selected.forEach { p ->
                         InputChip(selected = true, onClick = { vm.toggle(p) }, label = { Text("@${p.handle}") },
-                            trailingIcon = { Text("✕") })
+                            trailingIcon = { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.Close, "Remove", modifier = Modifier.size(16.dp)) })
                     }
                 }
             }

@@ -13,9 +13,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.SearchOff
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -98,7 +98,7 @@ fun DiscoverScreen(onOpenCommunity: (String) -> Unit, onCreate: () -> Unit, vm: 
                 value = ui.query,
                 onValueChange = vm::onQuery,
                 placeholder = { Text("Search communities") },
-                leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                leadingIcon = { Icon(Icons.Rounded.Search, null) },
                 singleLine = true,
                 shape = RoundedCornerShape(28.dp),
                 modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
@@ -123,7 +123,7 @@ fun DiscoverScreen(onOpenCommunity: (String) -> Unit, onCreate: () -> Unit, vm: 
                     ui.results.isEmpty() -> MessageBox(
                         "No communities found",
                         "Try a different search, or start the community yourself.",
-                        Icons.Outlined.SearchOff,
+                        Icons.Rounded.SearchOff,
                     )
                     else -> LazyColumn(contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 96.dp)) {
                         items(ui.results, key = { it.id }) { c -> CommunityRow(c) { onOpenCommunity(c.id) } }
@@ -133,7 +133,7 @@ fun DiscoverScreen(onOpenCommunity: (String) -> Unit, onCreate: () -> Unit, vm: 
         }
         ExtendedFloatingActionButton(
             onClick = onCreate,
-            icon = { Icon(Icons.Filled.Add, null) },
+            icon = { Icon(Icons.Rounded.Add, null) },
             text = { Text("Create") },
             modifier = Modifier.align(androidx.compose.ui.Alignment.BottomEnd).padding(16.dp),
         )

@@ -16,9 +16,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Chat
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -110,7 +110,7 @@ fun ChatsScreen(onOpen: (String) -> Unit, onNew: () -> Unit, vm: ChatsViewModel 
                 ui.conversations.isEmpty() -> MessageBox(
                     "No chats yet",
                     "Send someone a voice message. People who follow you get it straight away; others see it as a request.",
-                    Icons.AutoMirrored.Outlined.Chat, actionLabel = "New chat", onAction = onNew,
+                    Icons.AutoMirrored.Rounded.Chat, actionLabel = "New chat", onAction = onNew,
                 )
                 else -> PullToRefreshBox(isRefreshing = false, onRefresh = { vm.refresh() }, modifier = Modifier.fillMaxSize()) {
                     LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
@@ -127,7 +127,7 @@ fun ChatsScreen(onOpen: (String) -> Unit, onNew: () -> Unit, vm: ChatsViewModel 
         FloatingActionButton(
             onClick = onNew, containerColor = Rift.Violet,
             modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
-        ) { Icon(Icons.Filled.Add, "New chat") }
+        ) { Icon(Icons.Rounded.Add, "New chat") }
     }
 }
 
@@ -145,7 +145,7 @@ private fun ConversationRow(c: ConversationSummary, myId: String?, onClick: () -
     ) {
         if (c.isGroup || c.members.size > 1) {
             Box(Modifier.size(48.dp).background(Rift.NebulaHigh, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Groups, null, tint = Rift.Cyan)
+                Icon(Icons.Rounded.Groups, null, tint = Rift.Cyan)
             }
         } else {
             val other = c.members.firstOrNull()
@@ -160,8 +160,8 @@ private fun ConversationRow(c: ConversationSummary, myId: String?, onClick: () -
             val last = when {
                 !c.accepted -> "Wants to send you voice messages"
                 c.lastAt == null -> "No messages yet"
-                c.lastSender == myId -> "You: 🎙 voice message · ${Formatters.duration(c.lastDuration ?: 0)}"
-                else -> "🎙 Voice message · ${Formatters.duration(c.lastDuration ?: 0)}"
+                c.lastSender == myId -> "You: voice message · ${Formatters.duration(c.lastDuration ?: 0)}"
+                else -> "Voice message · ${Formatters.duration(c.lastDuration ?: 0)}"
             }
             Text(last, color = Rift.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

@@ -7,8 +7,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DirectionsCar
-import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -198,7 +198,7 @@ fun HomeScreen(
             modifier = Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(top = 2.dp, end = 4.dp),
         ) {
             androidx.compose.material3.Icon(
-                androidx.compose.material.icons.Icons.Filled.DirectionsCar, "Drive mode: hands-free listening", tint = Color.White,
+                androidx.compose.material.icons.Icons.Rounded.DirectionsCar, "Drive mode: hands-free listening", tint = Color.White,
             )
         }
     }

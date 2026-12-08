@@ -9,9 +9,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -88,11 +88,11 @@ fun MiniPlayer(vm: PlayerViewModel = hiltViewModel()) {
                 IconButton(onClick = vm.player::toggle) {
                     when {
                         ui.isLoading -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        ui.isPlaying -> Icon(Icons.Filled.Pause, "Pause")
-                        else -> Icon(Icons.Filled.PlayArrow, "Play")
+                        ui.isPlaying -> Icon(Icons.Rounded.Pause, "Pause")
+                        else -> Icon(Icons.Rounded.PlayArrow, "Play")
                     }
                 }
-                IconButton(onClick = vm.player::close) { Icon(Icons.Filled.Close, "Close player") }
+                IconButton(onClick = vm.player::close) { Icon(Icons.Rounded.Close, "Close player") }
             }
         }
     }

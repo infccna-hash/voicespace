@@ -24,15 +24,15 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.Flag
-import androidx.compose.material.icons.automirrored.outlined.VolumeOff
-import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material.icons.automirrored.outlined.Comment
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.automirrored.rounded.Comment
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -222,7 +222,7 @@ private fun ReelPage(
         val paused = !isCurrent || (!playerUi.isPlaying && !playerUi.isLoading)
         AnimatedVisibility(paused, enter = fadeIn() + scaleIn(initialScale = 1.3f), exit = fadeOut(), modifier = Modifier.align(Alignment.Center)) {
             Box(Modifier.size(84.dp).background(Color.Black.copy(alpha = 0.35f), CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(52.dp))
+                Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(52.dp))
             }
         }
         if (isCurrent && playerUi.isLoading) {
@@ -236,38 +236,38 @@ private fun ReelPage(
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             Box(Modifier.clickable { actions.onOpenAuthor(post.authorId) }) { Avatar(post.authorAvatarUrl, handle, 48.dp) }
-            Counter(Icons.Outlined.FavoriteBorder, post.reactions, "reactions", onOpenSheet)
-            Counter(Icons.AutoMirrored.Outlined.Comment, post.comments, "voice comments", onOpenSheet)
+            Counter(Icons.Rounded.FavoriteBorder, post.reactions, "reactions", onOpenSheet)
+            Counter(Icons.AutoMirrored.Rounded.Comment, post.comments, "voice comments", onOpenSheet)
             TextButton(onClick = player::cycleSpeed, enabled = isCurrent) {
                 val speed = if (isCurrent) playerUi.speed else 1f
                 Text(if (speed % 1f == 0f) "${speed.toInt()}x" else "${speed}x", color = Color.White, fontWeight = FontWeight.Bold)
             }
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More options", tint = Color.White) }
+                IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More options", tint = Color.White) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     if (isMine) DropdownMenuItem(
                         text = { Text("Delete post") },
-                        leadingIcon = { Icon(Icons.Outlined.Delete, null) },
+                        leadingIcon = { Icon(Icons.Rounded.Delete, null) },
                         onClick = { menu = false; confirmDelete = true },
                     ) else {
                         DropdownMenuItem(
                             text = { Text("Not interested") },
-                            leadingIcon = { Icon(Icons.Outlined.VisibilityOff, null) },
+                            leadingIcon = { Icon(Icons.Rounded.VisibilityOff, null) },
                             onClick = { menu = false; safety.notInterested(post.id) { actions.onHide(post) } },
                         )
                         DropdownMenuItem(
                             text = { Text("Mute ${post.communityName ?: "community"}") },
-                            leadingIcon = { Icon(Icons.AutoMirrored.Outlined.VolumeOff, null) },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Rounded.VolumeOff, null) },
                             onClick = { menu = false; safety.muteCommunity(post.communityId, post.communityName) { actions.onHide(post) } },
                         )
                         DropdownMenuItem(
                             text = { Text("Report post") },
-                            leadingIcon = { Icon(Icons.Outlined.Flag, null) },
+                            leadingIcon = { Icon(Icons.Rounded.Flag, null) },
                             onClick = { menu = false; reporting = true },
                         )
                         DropdownMenuItem(
                             text = { Text("Block @$handle") },
-                            leadingIcon = { Icon(Icons.Outlined.Block, null) },
+                            leadingIcon = { Icon(Icons.Rounded.Block, null) },
                             onClick = { menu = false; blocking = true },
                         )
                     }

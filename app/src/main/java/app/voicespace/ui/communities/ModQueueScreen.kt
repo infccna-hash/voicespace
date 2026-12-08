@@ -12,8 +12,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -100,12 +100,12 @@ fun ModQueueScreen(communityId: String, onBack: () -> Unit, onOpenUser: (String)
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text("Reports") },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
         )
         when {
             ui.loading -> LoadingBox()
             ui.error != null && ui.items.isEmpty() -> MessageBox("Couldn't load reports", ui.error, actionLabel = "Retry", onAction = { vm.load(communityId) })
-            ui.items.isEmpty() -> MessageBox("All clear", "Nothing reported in this community right now.", Icons.Outlined.VerifiedUser)
+            ui.items.isEmpty() -> MessageBox("All clear", "Nothing reported in this community right now.", Icons.Rounded.VerifiedUser)
             else -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item {
                     Text(

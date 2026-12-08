@@ -12,8 +12,8 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -120,7 +120,7 @@ fun PickCommunitiesScreen(onDone: () -> Unit, vm: PickCommunitiesViewModel = hil
                 ui.error != null && ui.communities.isEmpty() ->
                     MessageBox("Couldn't load communities", ui.error, actionLabel = "Retry", onAction = vm::load)
                 ui.communities.isEmpty() ->
-                    MessageBox("No communities yet", "Run supabase/seed.sql to add starter communities.", Icons.Outlined.Groups)
+                    MessageBox("No communities yet", "Run supabase/seed.sql to add starter communities.", Icons.Rounded.Groups)
                 else -> LazyColumn(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -133,7 +133,7 @@ fun PickCommunitiesScreen(onDone: () -> Unit, vm: PickCommunitiesViewModel = hil
                                 Text("${Category.from(c.category).label} · ${formatMembers(c.memberCount)}")
                             },
                             leadingContent = { CommunityIcon(c.iconUrl, c.name, 44.dp) },
-                            trailingContent = { if (checked) Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.primary) },
+                            trailingContent = { if (checked) Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary) },
                             colors = ListItemDefaults.colors(
                                 containerColor = if (checked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
                                 else MaterialTheme.colorScheme.surfaceContainerLow,

@@ -1,5 +1,7 @@
 package app.voicespace.data.social
 
+import androidx.compose.material.icons.rounded.*
+
 import app.voicespace.data.ProfileSummary
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.postgrest.from
@@ -19,13 +21,13 @@ import javax.inject.Singleton
 import kotlin.time.Duration.Companion.hours
 
 /** The six sound reactions; keys match the check on reactions.type. */
-enum class Reaction(val key: String, val emoji: String, val label: String) {
-    APPLAUSE("applause", "👏", "Applause"),
-    LAUGH("laugh", "😂", "Laugh"),
-    WOW("wow", "😮", "Wow"),
-    AGREE("agree", "👍", "Agree"),
-    HEART("heart", "❤️", "Love"),
-    FIRE("fire", "🔥", "Fire");
+enum class Reaction(val key: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val label: String) {
+    APPLAUSE("applause", androidx.compose.material.icons.Icons.Rounded.Celebration, "Applause"),
+    LAUGH("laugh", androidx.compose.material.icons.Icons.Rounded.EmojiEmotions, "Laugh"),
+    WOW("wow", androidx.compose.material.icons.Icons.Rounded.AutoAwesome, "Wow"),
+    AGREE("agree", androidx.compose.material.icons.Icons.Rounded.ThumbUp, "Agree"),
+    HEART("heart", androidx.compose.material.icons.Icons.Rounded.Favorite, "Love"),
+    FIRE("fire", androidx.compose.material.icons.Icons.Rounded.Whatshot, "Fire");
 
     companion object { fun from(key: String?) = entries.firstOrNull { it.key == key } }
 }

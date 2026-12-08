@@ -1,5 +1,6 @@
 package app.voicespace.ui.record
 
+import androidx.compose.material.icons.rounded.*
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
@@ -36,22 +37,22 @@ import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.material.icons.outlined.GridView
-import androidx.compose.material.icons.outlined.Theaters
-import androidx.compose.material.icons.outlined.AutoFixHigh
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.ContentCut
-import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material.icons.outlined.LibraryMusic
-import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.UploadFile
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Theaters
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
@@ -162,7 +163,7 @@ fun RecordScreen(
         ui.communities.isEmpty() -> MessageBox(
             "Join a community first",
             "Voice posts go into a community. Join one you like, then come back to record.",
-            Icons.Outlined.Groups, actionLabel = "Discover communities", onAction = onDiscover,
+            Icons.Rounded.Groups, actionLabel = "Discover communities", onAction = onDiscover,
         )
         ui.phase == RecordPhase.READY || ui.phase == RecordPhase.RECORDING -> CaptureScreen(ui, vm)
         details || ui.phase == RecordPhase.PUBLISHING -> DetailsScreen(ui, vm, onBack = { details = false })
@@ -216,7 +217,7 @@ private fun CaptureScreen(ui: RecordUi, vm: RecordViewModel) {
             Text("up to ${Formatters.duration(PostRepository.MAX_DURATION_MS)}", color = Rift.Muted)
             Spacer(Modifier.height(28.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                SideButton(Icons.Outlined.UploadFile, if (ui.importing) "Reading…" else "Upload", enabled = !recording && !ui.importing, onClick = pickClip)
+                SideButton(Icons.Rounded.UploadFile, if (ui.importing) "Reading…" else "Upload", enabled = !recording && !ui.importing, onClick = pickClip)
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.size(132.dp)) {
                     Box(Modifier.size((96 + 36 * level).dp).clip(CircleShape).background(Rift.Magenta.copy(alpha = if (recording) 0.25f else 0f)))
                     Box(
@@ -226,9 +227,9 @@ private fun CaptureScreen(ui: RecordUi, vm: RecordViewModel) {
                             .clickable(onClick = if (recording) vm::stopRecording else start)
                             .semantics { contentDescription = if (recording) "Stop recording" else "Start recording"; role = Role.Button },
                         contentAlignment = Alignment.Center,
-                    ) { Icon(if (recording) Icons.Filled.Stop else Icons.Filled.Mic, null, tint = Rift.Starlight, modifier = Modifier.size(42.dp)) }
+                    ) { Icon(if (recording) Icons.Rounded.Stop else Icons.Rounded.Mic, null, tint = Rift.Starlight, modifier = Modifier.size(42.dp)) }
                 }
-                SideButton(Icons.Outlined.GridView, "Pads", active = showPads) { showPads = !showPads }
+                SideButton(Icons.Rounded.GridView, "Pads", active = showPads) { showPads = !showPads }
             }
             Spacer(Modifier.height(12.dp))
             Text(
@@ -246,7 +247,12 @@ private fun CaptureScreen(ui: RecordUi, vm: RecordViewModel) {
 }
 
 @Composable
-private fun SideButton(icon: ImageVector, label: String, enabled: Boolean = true, active: Boolean = false, onClick: () -> Unit) {
+private fun SideButton(icon: ImageVector, label: String, enabled: Boolean = true, active: Boolean = false, onClick: () -> Unit) =
+    app.voicespace.ui.common.RiftOrbButton(icon, label, onClick, active = active, enabled = enabled)
+
+@Suppress("unused")
+@Composable
+private fun OldSideButton(icon: ImageVector, label: String, enabled: Boolean = true, active: Boolean = false, onClick: () -> Unit) {
     Column(
         Modifier.clip(RoundedCornerShape(16.dp)).clickable(enabled = enabled, onClick = onClick).padding(8.dp)
             .semantics { role = Role.Button },
@@ -312,7 +318,7 @@ private fun LooksScreen(ui: RecordUi, vm: RecordViewModel, onNext: () -> Unit, o
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     val scene = ui.scene.takeIf { current }
-                    Text(scene?.emoji ?: look.emoji, fontSize = 40.sp)
+                    app.voicespace.ui.common.RiftGlyph(scene?.icon ?: look.icon, null, size = 40.dp, glow = true)
                     Text(scene?.label ?: look.label, fontFamily = Unbounded, fontWeight = FontWeight.SemiBold, fontSize = 24.sp, color = Color.White)
                     Text(scene?.line ?: look.line, color = Color.White.copy(alpha = 0.75f), fontSize = 14.sp)
                     if (look == SoundLook.ANONYMOUS) Text(
@@ -326,7 +332,7 @@ private fun LooksScreen(ui: RecordUi, vm: RecordViewModel, onNext: () -> Unit, o
 
         // Top: close, page dots, "tuning" while the new sound is prepared.
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Discard", tint = Color.White) }
+            IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Discard", tint = Color.White) }
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center) {
                 looks.indices.forEach { i ->
                     Box(Modifier.padding(2.dp).size(if (i == pager.currentPage) 8.dp else 5.dp).clip(CircleShape)
@@ -341,20 +347,20 @@ private fun LooksScreen(ui: RecordUi, vm: RecordViewModel, onNext: () -> Unit, o
         if (!ui.looping) Box(
             Modifier.align(Alignment.Center).size(84.dp).background(Color.Black.copy(alpha = 0.35f), CircleShape),
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(52.dp)) }
+        ) { Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(52.dp)) }
 
         // Right: tools.
         Column(
             Modifier.align(Alignment.CenterEnd).padding(end = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            SideButton(Icons.Outlined.AutoFixHigh, if (ui.magic) "Magic on" else "Magic", active = ui.magic) { vm.toggleMagic() }
-            SideButton(Icons.Outlined.Theaters, "Scenes", active = ui.scene != null) { tool = Tool.SCENES }
-            SideButton(Icons.Outlined.LibraryMusic, "Music", active = ui.audio.bed != null || ui.audio.ambience != null) { tool = Tool.BACKGROUND }
-            SideButton(Icons.Outlined.GridView, "Pads", active = ui.audio.sounds.isNotEmpty()) { tool = Tool.PADS }
-            SideButton(Icons.Outlined.Palette, "Colours") { tool = Tool.COLOURS }
-            SideButton(Icons.Outlined.ContentCut, "Trim") { tool = Tool.TRIM }
-            SideButton(Icons.Outlined.Tune, "Studio") { studio = true }
+            SideButton(Icons.Rounded.AutoFixHigh, if (ui.magic) "Magic on" else "Magic", active = ui.magic) { vm.toggleMagic() }
+            SideButton(Icons.Rounded.Theaters, "Scenes", active = ui.scene != null) { tool = Tool.SCENES }
+            SideButton(Icons.Rounded.LibraryMusic, "Music", active = ui.audio.bed != null || ui.audio.ambience != null) { tool = Tool.BACKGROUND }
+            SideButton(Icons.Rounded.GridView, "Pads", active = ui.audio.sounds.isNotEmpty()) { tool = Tool.PADS }
+            SideButton(Icons.Rounded.Palette, "Colours") { tool = Tool.COLOURS }
+            SideButton(Icons.Rounded.ContentCut, "Trim") { tool = Tool.TRIM }
+            SideButton(Icons.Rounded.Tune, "Studio") { studio = true }
         }
 
         // Bottom: where you are in the loop, retake, next.
@@ -370,7 +376,7 @@ private fun LooksScreen(ui: RecordUi, vm: RecordViewModel, onNext: () -> Unit, o
             ui.error?.let { Text(it, color = Color(0xFFFFB4AB), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp)) }
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = vm::discard) {
-                    Icon(Icons.Outlined.Refresh, null, tint = Color.White); Text("  Retake", color = Color.White)
+                    Icon(Icons.Rounded.Refresh, null, tint = Color.White); Text("  Retake", color = Color.White)
                 }
                 Spacer(Modifier.weight(1f))
                 Box(
@@ -402,10 +408,14 @@ private fun ToolSheet(tool: Tool, ui: RecordUi, vm: RecordViewModel, onDismiss: 
                         FilterChip(selected = key == null, onClick = { vm.setBed(null) }, label = { Text("None") })
                         Sound.beds.forEach { b ->
                             FilterChip(selected = key == b.key, onClick = { vm.setBed(b) },
-                                label = { Text("${b.emoji} ${b.label}" + (b.mood?.let { m -> " · ${m.label}" } ?: "")) })
+                                leadingIcon = { app.voicespace.ui.common.RiftGlyph(b.icon, null, size = 16.dp) },
+                                label = { Text(b.label + (b.mood?.let { m -> " · ${m.label}" } ?: "")) })
                         }
-                        ui.customBedName?.let { n -> FilterChip(selected = key == CUSTOM_BED, onClick = vm::useCustomBed, label = { Text("🎵 $n") }) }
-                        AssistChip(onClick = pickBed, enabled = !ui.importing, label = { Text(if (ui.importing) "Loading…" else "📁 From my phone") })
+                        ui.customBedName?.let { n -> FilterChip(selected = key == CUSTOM_BED, onClick = vm::useCustomBed,
+                            leadingIcon = { app.voicespace.ui.common.RiftGlyph(Icons.Rounded.MusicNote, null, size = 16.dp) }, label = { Text(n) }) }
+                        AssistChip(onClick = pickBed, enabled = !ui.importing,
+                            leadingIcon = { app.voicespace.ui.common.RiftGlyph(Icons.Rounded.FolderOpen, null, size = 16.dp) },
+                            label = { Text(if (ui.importing) "Loading…" else "From my phone") })
                     }
                     ui.audio.bed?.let { bed -> LabeledSlider("Music volume", bed.volume, 0f..MAX_FADER, vm::setBedVolume) }
 
@@ -413,7 +423,8 @@ private fun ToolSheet(tool: Tool, ui: RecordUi, vm: RecordViewModel, onDismiss: 
                     val amb = ui.audio.ambience?.soundKey
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         FilterChip(selected = amb == null, onClick = { vm.setAmbience(null) }, label = { Text("None") })
-                        Sound.ambiences.forEach { a -> FilterChip(selected = amb == a.key, onClick = { vm.setAmbience(a) }, label = { Text("${a.emoji} ${a.label}") }) }
+                        Sound.ambiences.forEach { a -> FilterChip(selected = amb == a.key, onClick = { vm.setAmbience(a) },
+                            leadingIcon = { app.voicespace.ui.common.RiftGlyph(a.icon, null, size = 16.dp) }, label = { Text(a.label) }) }
                     }
                     ui.audio.ambience?.let { a -> LabeledSlider("Ambience volume", a.volume, 0f..MAX_FADER, vm::setAmbienceVolume) }
 
@@ -427,7 +438,10 @@ private fun ToolSheet(tool: Tool, ui: RecordUi, vm: RecordViewModel, onDismiss: 
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ui.audio.sounds.forEachIndexed { i, p ->
                                 val snd = Sound.from(p.soundKey)
-                                AssistChip(onClick = { vm.removeSound(i) }, label = { Text("${snd?.emoji ?: "🔊"} ${Formatters.duration(p.atMs)} ✕") })
+                                AssistChip(onClick = { vm.removeSound(i) },
+                                    leadingIcon = { app.voicespace.ui.common.RiftGlyph(snd?.icon ?: Icons.Rounded.GraphicEq, null, size = 16.dp) },
+                                    trailingIcon = { Icon(Icons.Rounded.Close, "Remove", modifier = Modifier.size(16.dp)) },
+                                    label = { Text(Formatters.duration(p.atMs)) })
                             }
                         }
                     }
@@ -446,7 +460,7 @@ private fun ToolSheet(tool: Tool, ui: RecordUi, vm: RecordViewModel, onDismiss: 
                                         .padding(12.dp)
                                         .semantics { role = Role.Button },
                                 ) {
-                                    Text(sc.emoji, fontSize = 24.sp)
+                                    app.voicespace.ui.common.RiftGlyph(sc.icon, null, size = 24.dp, brush = if (on) androidx.compose.ui.graphics.SolidColor(Color.White) else app.voicespace.ui.common.RiftLight)
                                     Text(sc.label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                                     Text(sc.line, color = Color.White.copy(alpha = 0.75f), fontSize = 11.sp, lineHeight = 14.sp)
                                 }
@@ -556,7 +570,7 @@ internal fun PadGrid(ui: RecordUi, vm: RecordViewModel, big: Boolean) {
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        Text(snd?.emoji ?: "🔊", fontSize = 22.sp)
+                        app.voicespace.ui.common.RiftGlyph(snd?.icon ?: Icons.Rounded.GraphicEq, null, size = 22.dp, brush = if (hit) androidx.compose.ui.graphics.SolidColor(Color.White) else app.voicespace.ui.common.RiftLight)
                         Text(snd?.label ?: key, color = Color.White, fontSize = 10.sp, maxLines = 1)
                     }
                 }
@@ -571,7 +585,7 @@ internal fun PadGrid(ui: RecordUi, vm: RecordViewModel, big: Boolean) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Sound.effects.forEach { snd ->
                         FilterChip(selected = ui.pads.getOrNull(i) == snd.key, onClick = { vm.setPad(i, snd.key); editing = null },
-                            label = { Text("${snd.emoji} ${snd.label}") })
+                            leadingIcon = { app.voicespace.ui.common.RiftGlyph(snd.icon, null, size = 16.dp) }, label = { Text(snd.label) })
                     }
                 }
             },
@@ -619,7 +633,7 @@ private fun DetailsScreen(ui: RecordUi, vm: RecordViewModel, onBack: () -> Unit)
     val busy = ui.phase == RecordPhase.PUBLISHING
     Column(Modifier.fillMaxSize().background(Rift.Void).imePadding()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
-            IconButton(onClick = onBack, enabled = !busy) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to editing", tint = Color.White) }
+            IconButton(onClick = onBack, enabled = !busy) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back to editing", tint = Color.White) }
             Text("Post", fontFamily = Unbounded, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, color = Rift.Starlight)
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
@@ -633,7 +647,10 @@ private fun DetailsScreen(ui: RecordUi, vm: RecordViewModel, onBack: () -> Unit)
                 }
                 Spacer(Modifier.width(14.dp))
                 Column {
-                    Text("${ui.look.emoji} ${ui.look.label}", color = Rift.Starlight, fontWeight = FontWeight.SemiBold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        app.voicespace.ui.common.RiftGlyph(ui.look.icon, null, size = 18.dp)
+                        Text(ui.look.label, color = Rift.Starlight, fontWeight = FontWeight.SemiBold)
+                    }
                     Text(Formatters.duration(ui.trimmedMs), color = Rift.Muted)
                     Text(if (ui.looping) "Tap to pause" else "Tap to listen", color = Rift.Cyan, fontSize = 13.sp)
                 }

@@ -1,5 +1,6 @@
 package app.voicespace.ui.record
 
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.FilterChip
 
 import androidx.compose.foundation.layout.FlowRow
@@ -32,11 +33,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -107,7 +108,7 @@ internal fun StudioCard(ui: RecordUi, enabled: Boolean, onOpen: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(44.dp).background(Rift.Cyan.copy(alpha = 0.15f), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
-            Icon(Icons.Filled.GraphicEq, null, tint = Rift.Cyan)
+            Icon(Icons.Rounded.GraphicEq, null, tint = Rift.Cyan)
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
@@ -130,10 +131,10 @@ internal fun StudioScreen(ui: RecordUi, vm: RecordViewModel, onClose: () -> Unit
         Column(Modifier.fillMaxSize().riftBackground().safeDrawingPadding()) {
             // Header
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to recorder") }
+                IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back to recorder") }
                 Text("Sound studio", fontFamily = Unbounded, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, modifier = Modifier.weight(1f))
                 OutlinedButton(onClick = vm::togglePreview, enabled = !busy && !ui.rendering, modifier = Modifier.padding(end = 12.dp)) {
-                    Icon(if (previewing) Icons.Filled.Pause else Icons.Filled.PlayArrow, null, tint = Rift.Cyan)
+                    Icon(if (previewing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = Rift.Cyan)
                     Text(if (previewing) " Stop" else " Preview", color = Rift.Cyan)
                 }
             }
@@ -234,7 +235,7 @@ internal fun StudioScreen(ui: RecordUi, vm: RecordViewModel, onClose: () -> Unit
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Sound.effects.forEach { snd ->
-                            AssistChip(onClick = { vm.addSound(snd) }, label = { Text("${snd.emoji} ${snd.label}") }, enabled = !busy)
+                            AssistChip(onClick = { vm.addSound(snd) }, leadingIcon = { app.voicespace.ui.common.RiftGlyph(snd.icon, null, size = 16.dp) }, label = { Text(snd.label) }, enabled = !busy)
                         }
                     }
                 }
@@ -246,14 +247,15 @@ internal fun StudioScreen(ui: RecordUi, vm: RecordViewModel, onClose: () -> Unit
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         FilterChip(selected = bedKey == null, onClick = { vm.setBed(null) }, label = { Text("None") }, enabled = !busy)
                         Sound.beds.forEach { b ->
-                            FilterChip(selected = bedKey == b.key, onClick = { vm.setBed(b) }, label = { Text("${b.emoji} ${b.label}") }, enabled = !busy)
+                            FilterChip(selected = bedKey == b.key, onClick = { vm.setBed(b) }, leadingIcon = { app.voicespace.ui.common.RiftGlyph(b.icon, null, size = 16.dp) }, label = { Text(b.label) }, enabled = !busy)
                         }
                         ui.customBedName?.let { name ->
-                            FilterChip(selected = bedKey == CUSTOM_BED, onClick = vm::useCustomBed, label = { Text("🎵 $name") }, enabled = !busy)
+                            FilterChip(selected = bedKey == CUSTOM_BED, onClick = vm::useCustomBed, leadingIcon = { app.voicespace.ui.common.RiftGlyph(androidx.compose.material.icons.Icons.Rounded.MusicNote, null, size = 16.dp) }, label = { Text(name) }, enabled = !busy)
                         }
                         AssistChip(
                             onClick = pickBed, enabled = !busy && !ui.importing,
-                            label = { Text(if (ui.importing) "Loading…" else "📁 From my phone") },
+                            leadingIcon = { app.voicespace.ui.common.RiftGlyph(androidx.compose.material.icons.Icons.Rounded.FolderOpen, null, size = 16.dp) },
+                            label = { Text(if (ui.importing) "Loading…" else "From my phone") },
                         )
                     }
                     Text(
@@ -309,7 +311,7 @@ private fun Timeline(ui: RecordUi, onRemove: (Int) -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(snd.label, fontSize = 12.sp)
-                    Icon(Icons.Filled.Close, null, Modifier.size(14.dp).padding(start = 2.dp))
+                    Icon(Icons.Rounded.Close, null, Modifier.size(14.dp).padding(start = 2.dp))
                 }
             }
         }

@@ -14,9 +14,9 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -76,7 +76,7 @@ fun NowPlaying(player: PlayerController, onDismiss: () -> Unit) {
             )
             Column(Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onDismiss) { Icon(Icons.Filled.KeyboardArrowDown, "Close full screen", tint = Color.White) }
+                    IconButton(onClick = onDismiss) { Icon(Icons.Rounded.KeyboardArrowDown, "Close full screen", tint = Color.White) }
                     Text(
                         post.communityName ?: "",
                         color = Color.White.copy(alpha = 0.8f),
@@ -128,8 +128,8 @@ fun NowPlaying(player: PlayerController, onDismiss: () -> Unit) {
                     ) {
                         when {
                             ui.isLoading -> CircularProgressIndicator(Modifier.size(28.dp), color = Color.White, strokeWidth = 3.dp)
-                            ui.isPlaying -> Icon(Icons.Filled.Pause, "Pause", Modifier.size(36.dp))
-                            else -> Icon(Icons.Filled.PlayArrow, "Play", Modifier.size(36.dp))
+                            ui.isPlaying -> Icon(Icons.Rounded.Pause, "Pause", Modifier.size(36.dp))
+                            else -> Icon(Icons.Rounded.PlayArrow, "Play", Modifier.size(36.dp))
                         }
                     }
                     Spacer(Modifier.width(88.dp))

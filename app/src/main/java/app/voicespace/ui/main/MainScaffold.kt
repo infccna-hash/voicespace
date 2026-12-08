@@ -32,14 +32,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import app.voicespace.ui.theme.Rift
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Chat
-import androidx.compose.material.icons.automirrored.outlined.Chat
-import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
@@ -101,11 +99,11 @@ object Chrome {
 private data class Tab(val route: Any, val routeClass: KClass<*>, val label: String, val icon: ImageVector, val selectedIcon: ImageVector)
 
 private val tabs = listOf(
-    Tab(HomeRoute, HomeRoute::class, "Home", Icons.Outlined.Home, Icons.Filled.Home),
-    Tab(DiscoverRoute, DiscoverRoute::class, "Discover", Icons.Outlined.Explore, Icons.Filled.Explore),
-    Tab(RecordRoute, RecordRoute::class, "Record", Icons.Filled.Mic, Icons.Filled.Mic),
-    Tab(ChatsRoute, ChatsRoute::class, "Chats", Icons.AutoMirrored.Outlined.Chat, Icons.AutoMirrored.Filled.Chat),
-    Tab(MyProfileRoute, MyProfileRoute::class, "Profile", Icons.Outlined.Person, Icons.Filled.Person),
+    Tab(HomeRoute, HomeRoute::class, "Home", Icons.Outlined.Home, Icons.Rounded.Home),
+    Tab(DiscoverRoute, DiscoverRoute::class, "Discover", Icons.Outlined.Explore, Icons.Rounded.Explore),
+    Tab(RecordRoute, RecordRoute::class, "Record", Icons.Rounded.Mic, Icons.Rounded.Mic),
+    Tab(ChatsRoute, ChatsRoute::class, "Chats", Icons.AutoMirrored.Rounded.Chat, Icons.AutoMirrored.Rounded.Chat),
+    Tab(MyProfileRoute, MyProfileRoute::class, "Profile", Icons.Outlined.Person, Icons.Rounded.Person),
 )
 
 @Composable
@@ -263,7 +261,7 @@ private fun RiftNavBar(tabs: List<Tab>, isSelected: (Tab) -> Boolean, onSelect: 
                             .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(tab) })
                             .semantics { contentDescription = tab.label },
                         contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.Filled.Mic, null, tint = Rift.Starlight, modifier = Modifier.size(26.dp)) }
+                    ) { Icon(Icons.Rounded.Mic, null, tint = Rift.Starlight, modifier = Modifier.size(26.dp)) }
                 } else {
                     Box(
                         Modifier.size(52.dp).clip(CircleShape)
@@ -271,14 +269,11 @@ private fun RiftNavBar(tabs: List<Tab>, isSelected: (Tab) -> Boolean, onSelect: 
                             .semantics { contentDescription = tab.label },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            if (selected) tab.selectedIcon else tab.icon, null,
-                            tint = if (selected) Rift.Cyan else Rift.Muted,
-                            modifier = Modifier.size(24.dp),
-                        )
+                        if (selected) app.voicespace.ui.common.RiftGlyph(tab.selectedIcon, null, size = 24.dp, glow = true)
+                        else Icon(tab.icon, null, tint = Rift.Muted, modifier = Modifier.size(24.dp))
                         if (selected) Box(
-                            Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp).size(4.dp)
-                                .background(Rift.Cyan, CircleShape),
+                            Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp).size(width = 14.dp, height = 3.dp)
+                                .background(Brush.horizontalGradient(listOf(Rift.Cyan, Rift.Magenta)), CircleShape),
                         )
                         if (tab.route == ChatsRoute && chatUnread > 0) Box(
                             Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 6.dp)

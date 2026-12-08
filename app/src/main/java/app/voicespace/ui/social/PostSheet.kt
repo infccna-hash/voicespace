@@ -23,9 +23,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Flag
-import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -239,7 +239,7 @@ fun PostSheet(post: Post, onDismiss: () -> Unit, onOpenUser: (String) -> Unit, v
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Text(r.emoji, fontSize = 24.sp)
+                        app.voicespace.ui.common.RiftGlyph(r.icon, null, size = 24.dp)
                         Text(if (n > 0) Formatters.count(n) else " ", fontSize = 11.sp, color = Rift.Haze)
                     }
                 }
@@ -316,10 +316,10 @@ private fun CommentRow(
             }
         }
         Box {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Comment options", tint = Rift.Muted) }
+            IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Comment options", tint = Rift.Muted) }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                if (isMine) DropdownMenuItem(text = { Text("Delete") }, leadingIcon = { Icon(Icons.Outlined.Delete, null) }, onClick = { menu = false; confirm = true })
-                else DropdownMenuItem(text = { Text("Report") }, leadingIcon = { Icon(Icons.Outlined.Flag, null) }, onClick = { menu = false; onReport() })
+                if (isMine) DropdownMenuItem(text = { Text("Delete") }, leadingIcon = { Icon(Icons.Rounded.Delete, null) }, onClick = { menu = false; confirm = true })
+                else DropdownMenuItem(text = { Text("Report") }, leadingIcon = { Icon(Icons.Rounded.Flag, null) }, onClick = { menu = false; onReport() })
             }
         }
     }

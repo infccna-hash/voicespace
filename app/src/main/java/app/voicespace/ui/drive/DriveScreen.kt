@@ -17,10 +17,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -137,7 +137,7 @@ fun DriveScreen(onExit: () -> Unit, vm: DriveViewModel = hiltViewModel()) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Drive mode", fontFamily = Unbounded, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, color = Rift.Cyan, modifier = Modifier.weight(1f))
-                BigButton(Icons.Filled.Close, "Exit drive mode", size = 56, onClick = { vm.player.pause(); onExit() }, filled = false)
+                BigButton(Icons.Rounded.Close, "Exit drive mode", size = 56, onClick = { vm.player.pause(); onExit() }, filled = false)
             }
             Spacer(Modifier.weight(1f))
             when {
@@ -168,10 +168,10 @@ fun DriveScreen(onExit: () -> Unit, vm: DriveViewModel = hiltViewModel()) {
                 if (ui.isLoading && post != null) Box(Modifier.size(120.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = Rift.Cyan, modifier = Modifier.size(64.dp))
                 } else BigButton(
-                    if (ui.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    if (ui.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     if (ui.isPlaying) "Pause" else "Play", size = 120, onClick = vm.player::toggle, enabled = post != null,
                 )
-                BigButton(Icons.Filled.SkipNext, "Skip to the next post", size = 120, onClick = vm.player::next, enabled = post != null, filled = false)
+                BigButton(Icons.Rounded.SkipNext, "Skip to the next post", size = 120, onClick = vm.player::next, enabled = post != null, filled = false)
             }
             Spacer(Modifier.height(20.dp))
             Text(

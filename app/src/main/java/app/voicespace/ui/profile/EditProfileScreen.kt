@@ -20,8 +20,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -163,7 +163,7 @@ fun EditProfileScreen(
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(top = 24.dp),
         ) {
-            if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+            if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
             Spacer(Modifier.height(16.dp))
             Text(if (onboarding) "Pick a handle" else "Edit profile", style = MaterialTheme.typography.headlineMedium)
             if (onboarding) {
@@ -190,7 +190,7 @@ fun EditProfileScreen(
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.align(Alignment.BottomEnd).size(34.dp),
                 ) {
-                    Icon(Icons.Filled.CameraAlt, "Choose avatar", Modifier.padding(7.dp), tint = MaterialTheme.colorScheme.onPrimary)
+                    Icon(Icons.Rounded.CameraAlt, "Choose avatar", Modifier.padding(7.dp), tint = MaterialTheme.colorScheme.onPrimary)
                 }
             }
             Spacer(Modifier.height(28.dp))

@@ -12,10 +12,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.PersonOff
-import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.PersonOff
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,9 +51,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
-import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.Flag
-import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -184,18 +184,18 @@ fun ProfileScreen(
         TopAppBar(
             title = {},
             navigationIcon = {
-                if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
             },
             actions = {
-                if (ui.isMe) IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings") }
+                if (ui.isMe) IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, "Settings") }
                 else if (ui.profile != null) androidx.compose.foundation.layout.Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More options") }
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More options") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text("Report @${ui.profile?.handle}") }, leadingIcon = { Icon(Icons.Outlined.Flag, null) },
+                        DropdownMenuItem(text = { Text("Report @${ui.profile?.handle}") }, leadingIcon = { Icon(Icons.Rounded.Flag, null) },
                             onClick = { menu = false; reporting = true })
-                        if (ui.blocked) DropdownMenuItem(text = { Text("Unblock") }, leadingIcon = { Icon(Icons.Outlined.Block, null) },
+                        if (ui.blocked) DropdownMenuItem(text = { Text("Unblock") }, leadingIcon = { Icon(Icons.Rounded.Block, null) },
                             onClick = { menu = false; ui.profile?.let { p -> safety.unblock(p.id) { vm.load(p.id) } } })
-                        else DropdownMenuItem(text = { Text("Block") }, leadingIcon = { Icon(Icons.Outlined.Block, null) },
+                        else DropdownMenuItem(text = { Text("Block") }, leadingIcon = { Icon(Icons.Rounded.Block, null) },
                             onClick = { menu = false; blocking = true })
                     }
                 }
@@ -205,7 +205,7 @@ fun ProfileScreen(
         when {
             ui.loading -> LoadingBox()
             ui.error != null -> MessageBox("Couldn't load profile", ui.error, actionLabel = "Retry", onAction = { vm.load(userId) })
-            p == null -> MessageBox("Profile unavailable", "This account may have been deleted.", Icons.Outlined.PersonOff)
+            p == null -> MessageBox("Profile unavailable", "This account may have been deleted.", Icons.Rounded.PersonOff)
             else -> FeedList(
                 ui = feedUi,
                 player = player,
@@ -240,7 +240,7 @@ fun ProfileScreen(
                             Spacer(Modifier.height(16.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (ui.isMe) OutlinedButton(onClick = onEdit) {
-                                    Icon(Icons.Outlined.Edit, null)
+                                    Icon(Icons.Rounded.Edit, null)
                                     Spacer(Modifier.padding(3.dp))
                                     Text("Edit profile")
                                 } else if (!ui.blocked) {
