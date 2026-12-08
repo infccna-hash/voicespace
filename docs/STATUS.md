@@ -107,22 +107,28 @@ Automated checks: the app builds, the 86 app tests and 80 database tests pass, a
    (`app/src/main/assets/legal/`)
 
 ### Needs an outside service (you need to decide)
-4. **Push notifications:** need a free Firebase account (step-by-step guide when ready)
-5. **Speech-to-text:** captions, search by words and automatic moderation; needs a paid speech service
-6. **Approving posts by hand:** everything is approved automatically for now. That changes
-   once moderation (item 5) exists.
+4. **Push notifications:** a free Firebase account (I'll give step-by-step instructions)
+5. **Speech-to-text:** a small rented server (VPS) running faster-whisper, free software
+   instead of a paid service. Unlocks captions, search by words, automatic moderation,
+   removing "um/uh", and a smarter For You.
+6. **Approving posts:** everything is approved automatically for now. Fine for testing,
+   **not** for a public launch; changes once item 5 exists.
 
-### Next from the spec (§10)
-- Anonymity checks with tests, and storing the upload rights tick with the post
-- Weighted reporting and rate limits
-- Under-18 rules
-
-### I can build these next
-7. **Android Auto:** show the app on the car's own screen (can't be tested without a car or
-   Google's car simulator)
-8. **Play Store release:** signed release version, store listing text and screenshots,
-   data safety form
-9. **Polish:** offline caching, accessibility checks, speed tuning after phone tests
+### I build next, in the spec's order (§10)
+7. **Safety basics:** anonymity checks with tests (raw recording never uploaded, file details
+   stripped), and the "I have the rights" tick saved with each uploaded post
+8. **Fair reporting:** reports weighted by how trustworthy the reporter is, no reports from
+   brand-new accounts, limits on how often people can report, post, comment and message
+9. **Under-18 rules:** only mutual follows can message them, hidden from adult search, no 18+
+   communities, no Drive mode, quiet notifications at night
+10. **Push notifications** (after item 4)
+11. **Speech-to-text features** (after item 5)
+12. **Studio, part 2:** drag and cut clips on a timeline, pitch and "voice size" sliders, more
+    effects (megaphone, walkie-talkie, old record, underwater, 8-bit), speed 0.75×–1.5×
+13. **For You v2:** understands what posts are *about*, not just how they sound (after item 11)
+14. **Drive mode limits:** playback only, one-time safety notice; Android Auto later
+15. **Polish and Play Store:** offline caching, accessibility checks, signed release, store
+    listing and screenshots, data safety form
 
 ---
 
