@@ -15,3 +15,4 @@ google-services.json
 .env
 supabase/.temp/
 supabase/.branches/
+/.claude/settings.local.json

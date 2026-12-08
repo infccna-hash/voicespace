@@ -1,31 +1,44 @@
 # VoiceSpace
 
-A voice-first social app for Android: people share ideas by voice in topic communities.
-The product spec lives in [`docs/SPEC.md`](docs/SPEC.md); this repo is built phase by phase from §7 of the spec.
+A voice-first social app for Android: people share ideas by voice in topic communities, shape
+their sound before posting (clean-up, voice looks, music that ducks under speech, sound effects),
+reply by voice and chat with voice messages. Kotlin + Jetpack Compose, with a Supabase backend.
 
-## Status
+## Documents
 
-| Phase | Scope | State |
-|---|---|---|
-| 1. Foundation | Project setup, auth (email + Google), profiles, 13+ age gate, communities (browse / join / create / moderate), full Supabase schema + RLS, account deletion | **Built** |
-| 2. Record & post | Recorder, trim, upload, Following / Communities feeds, player | Not started |
-| 3–8 | See spec | Not started |
+| File | What it's for |
+|---|---|
+| [`docs/SPEC.md`](docs/SPEC.md) | The owner's product spec: what should be built (§10 is the backlog, in order) |
+| [`docs/STATUS.md`](docs/STATUS.md) | Short summary: what's built, what's waiting, database migrations |
+| [`docs/CHECKLIST.md`](docs/CHECKLIST.md) | Every spec feature with three marks: built, auto-tested, checked on a phone |
+| [`docs/CHANGELOG.md`](docs/CHANGELOG.md) | What changed when, newest first |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | How the app is put together: packages, audio pipeline, playback, data, tests |
+| [`CLAUDE.md`](CLAUDE.md) | How work is done on this repo (team of agents, commands, rules) |
+| [`LICENSES.md`](LICENSES.md) | Licences of bundled sounds and fonts |
 
 ## Repository layout
 
 ```
 app/                         Android app (Kotlin, Jetpack Compose, Hilt, MVVM)
   src/main/java/app/voicespace/
-    core/                    Config, Supabase client, error mapping
-    data/                    Repositories, models, session state machine
-    domain/                  Pure validation rules (mirrors the SQL constraints)
-    ui/                      Screens by feature: onboarding, home, communities, profile, settings
-  src/test/                  Unit tests (validation + repositories against a mocked HTTP engine)
+    core/                    Config, Supabase client, error messages
+    domain/                  Pure validation rules (mirror the SQL checks) and formatters
+    data/                    Repositories, models, session state
+    audio/                   Recording, decoding, AAC encoding, preview, sound library
+      dsp/                   Sound processing: clean-up, effects, tone, echo, ducking, loudness
+    player/                  Background playback service and the app-wide player
+    ui/                      Screens by feature (onboarding, home, feed, record, drive,
+                             communities, profile, settings, social, chat, legal, visual…)
+  src/main/assets/sounds/    27 bundled sounds (made by tools/generate_sounds.py)
+  src/main/assets/legal/     Draft privacy policy, terms and community guidelines
+  src/test/                  App unit tests (88)
 supabase/
-  migrations/                SQL schema, RLS policies, RPCs, storage buckets
+  migrations/                SQL schema, security rules, functions, storage buckets (14 files)
+  all_in_one.sql             All migrations + seed in one file, for the Supabase SQL editor
   functions/delete-account/  Edge Function for in-app account deletion
   seed.sql                   Starter communities
-  tests/                     RLS behaviour tests (run against a local Postgres)
+  tests/                     Database rule tests and the For You quality test (local Postgres)
+tools/generate_sounds.py     Makes every bundled sound from scratch (numpy + ffmpeg)
 ```
 
 ## Setup
@@ -33,7 +46,7 @@ supabase/
 ### 1. Supabase
 
 1. Create a project at supabase.com (or run locally with the Supabase CLI).
-2. Apply the migrations and seed:
+2. Apply the migrations and seed. Either paste `supabase/all_in_one.sql` into the SQL editor, or:
    ```bash
    supabase link --project-ref <your-ref>
    supabase db push
@@ -70,13 +83,16 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 Without Supabase keys the app still builds and launches, and shows a "Backend not configured" screen.
 
-## Tests
+## Build and test
+
+Build the app and run the app tests:
 
 ```bash
-./gradlew testDebugUnitTest          # Kotlin unit tests
+export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
+timeout 550 ./gradlew assembleDebug testDebugUnitTest --console=plain
 ```
 
-RLS tests need Docker:
+Database tests need Docker. First time, start a Postgres container and load everything:
 
 ```bash
 docker run -d --name vs-pg -e POSTGRES_PASSWORD=postgres supabase/postgres:17.6.1.136
@@ -85,17 +101,36 @@ docker exec -i vs-pg psql -U supabase_admin -h localhost -d postgres < supabase/
 for f in supabase/migrations/*.sql supabase/seed.sql; do
   docker exec -i vs-pg psql -U supabase_admin -h localhost -d postgres -v ON_ERROR_STOP=1 < "$f"
 done
+```
+
+Then, each time:
+
+```bash
 docker exec -i vs-pg psql -U supabase_admin -h localhost -d postgres -v ON_ERROR_STOP=1 < supabase/tests/01_rls_test.sql
 ```
 
-The script runs inside a transaction and rolls back. It finishes with `ALL RLS TESTS PASSED`.
+The script runs inside a transaction and rolls back. It prints `PASS <name>` for each of its 80
+checks and finishes with `ALL RLS TESTS PASSED`.
 
-## Design decisions in phase 1
+After any change to the For You algorithm, also run the quality test (pretend listeners; it must
+stay above its bars and finishes with `ALL FOR YOU QUALITY TESTS PASSED`):
 
+```bash
+docker exec -i vs-pg psql -U supabase_admin -h localhost -d postgres -v ON_ERROR_STOP=1 < supabase/tests/02_for_you_quality.sql
+```
+
+When a new migration is added, apply it to the container with the same command, then rebuild
+`all_in_one.sql` (command in `CLAUDE.md`).
+
+## Design decisions
+
+- **Sound is processed on the phone.** The raw recording stays in memory only; just the finished
+  mix is encoded (AAC, 48 kHz mono, 64 kbps) and uploaded. See `docs/ARCHITECTURE.md`.
 - **Age gate**: neutral wording, no hint of the cut-off. The birth date is checked on the device and again by the `confirm_age()` RPC; only `birth_year_verified = true` is stored. A failed check is remembered on the device as a boolean so the person can't retry with another date. If someone signs in with Google first and then fails the gate, their just-created account is deleted.
 - **Profiles are created by a trigger** on `auth.users`. Clients can only update `handle`, `avatar_url`, `bio` and `onboarding_completed` (column-level grants); the age flag can only be set through the RPC.
 - **Privileged actions go through `SECURITY DEFINER` functions** that check `auth.uid()` themselves: banning, role changes, moderating content, starting conversations, marking messages played.
 - **Everything a user uploads lives under `<uid>/`** in storage. Upload policies enforce it, and account deletion relies on it.
-- **Embedding size is 384** (`gte-small`, which Supabase Edge Functions can run natively). Change `vector(384)` in the migration before phase 5 if you choose another model.
-- **Owned communities survive account deletion**: ownership passes to the longest-serving moderator, or else the longest-standing member.
+- **Embedding size is 384** (`gte-small`, which Supabase Edge Functions can run natively). The `posts.embedding` column exists but nothing fills it yet; change `vector(384)` before For You v2 if you choose another model.
+- **Owned communities survive account deletion**: ownership passes to the longest-serving moderator, or else the longest-standing member. A community with nobody left to inherit it is removed.
 - Avatars and community icons are in **public** buckets. Audio buckets are **private**, and reading audio requires the same visibility as the post, comment or message it belongs to.
+- **Temporary:** new posts and comments are approved automatically until moderation from transcripts exists. Fine for private testing, not for a public launch.

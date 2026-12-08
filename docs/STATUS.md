@@ -4,7 +4,16 @@
 
 All the code is on GitHub (`infccna-hash/voicespace`). The latest phone app is `~/VoiceSpace.apk`.
 
-Automated checks: the app builds, the 86 app tests and 80 database tests pass, and the welcome screen was checked on an emulator. Most screens haven't been tried on a real phone yet.
+Automated checks: the app builds, and the 88 app tests, 80 database checks and the For You quality
+test pass.
+
+Checked on your phone so far: signing in, recording and posting a short post, swiping through the
+sound looks, playing posts in the feed, uploading a sound file, opening Drive mode, and opening the
+Music and Pads sheets. Everything else, including today's fixes and review fixes, still needs a
+try on the phone.
+
+Feature by feature (built, auto-tested, checked on phone): [`CHECKLIST.md`](CHECKLIST.md).
+What changed when: [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
@@ -33,7 +42,8 @@ Automated checks: the app builds, the 86 app tests and 80 database tests pass, a
   Late-Night Podcast, Storyteller, Anonymous Confession, Hype, Comedy, Other Dimension,
   Whisper ASMR: voice + music + ambience + pads + visual in one), then the 12 **Voices**
   (Clear, Other dimension, Deep space, Warm studio, Concert hall, Radio, Robot, Giant, Tiny,
-  Canyon, On the phone, Anonymous). Swiping off a scene takes its music away again.
+  Canyon, On the phone, Anonymous). Swiping off a scene takes away what the scene added and
+  keeps your own changes (your music, clean-up, Pro sound, ducking, volumes).
 - Top: **Pro sound** switch (clean-up, even volume and Punch; on by default) and **Undo**
 - Four buttons on the right: **Music**, **Pads**, **Trim**, **More** (visual colours and the Studio)
 - A "Mixing…" sign while the sound is being reworked
@@ -57,18 +67,23 @@ Automated checks: the app builds, the 86 app tests and 80 database tests pass, a
 
 ### 5. Listening
 - Full-screen swipe feed (like Reels) with visuals that move with the voice
-  (9 visual styles, 6 colour sets)
+  (9 visual styles, 8 colour sets)
 - Posts play one after another, even with the screen off; car and headset buttons work
 - Mini player while browsing, and a notification with playback controls
+- Playback speed 1×, 1.5× or 2×
 
 ### 6. Smart feed (algorithm)
-- **For You** learns from what you finish, skip or replay
+- **For You** learns from what you finish, skip or replay, and from reactions and comments
 - It understands how each post *sounds* (energy, deep or bright voice, pace, music,
   effects, echo): a 12-number sound fingerprint
 - It also weighs favourite communities and people, how new a post is, and how much others
   like it, plus a bit of discovery
-- **Drive mode** (🚗): big buttons, non-stop For You, screen stays on
+- **Drive mode** (🚗): big buttons, non-stop For You, screen stays on. If For You is empty it
+  plays the newest posts from your communities, and starts over when you've heard everything
 - Settings: turn personalisation off, reset recommendations
+- **Quality test**: two pretend listeners (one likes calm posts, one likes hype posts) each get
+  6 rounds of 10 posts. From round 2 on, all 10 posts match their taste. It learns fast, but it
+  shows no variety yet: discovery and variety are next on the algorithm plan
 
 ### 7. People
 - Six sound reactions: 👏 😂 😮 👍 ❤️ 🔥
@@ -100,9 +115,12 @@ Automated checks: the app builds, the 86 app tests and 80 database tests pass, a
    - [ ] Run SQL file 12 (`20261208000012_envelope_size.sql`): lets 2-minute posts through
    - [ ] Run SQL file 13 (`20261208000013_for_you_never_runs_dry.sql`): For You keeps playing
      posts you've heard (after the new ones) instead of running out
+   - [ ] Run SQL file 14 (`20261208000014_count_listens_after_reactions.sql`): a listen still
+     counts when you reacted or commented first, so well-liked posts don't look less popular
    - [ ] Authentication → URL Configuration → Redirect URLs → add `voicespace://login-callback`
      (fixes the "localhost" email link)
-2. **Test on your phone** and send screenshots of anything wrong
+2. **Test on your phone** and send screenshots of anything wrong. The list of things to try
+   is at the top of [`CHECKLIST.md`](CHECKLIST.md)
 3. **Legal texts:** fill in your company name, address and emails, and have a lawyer review them
    (`app/src/main/assets/legal/`)
 
@@ -149,5 +167,6 @@ Automated checks: the app builds, the 86 app tests and 80 database tests pass, a
 | `20261208000011_moderation.sql` | Reports screen and auto-hide |
 | `20261208000012_envelope_size.sql` | Room for the visual data of 2-minute posts |
 | `20261208000013_for_you_never_runs_dry.sql` | For You never runs out: heard posts come after new ones |
+| `20261208000014_count_listens_after_reactions.sql` | A listen counts even after you reacted or commented |
 
 All of them are also combined in `supabase/all_in_one.sql`.
