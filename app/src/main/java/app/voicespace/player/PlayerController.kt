@@ -270,7 +270,10 @@ class PlayerController @Inject constructor(
     fun pause() = withController { it.pause() }
 
     /** Next post in the queue (Drive mode's big Skip button). */
-    fun next() = withController { c -> if (c.hasNextMediaItem()) c.seekToNextMediaItem() }
+    fun next() = withController { c ->
+        // On the last post, jump to its end: the queue then refills (or starts over in Drive mode).
+        if (c.hasNextMediaItem()) c.seekToNextMediaItem() else if (c.duration > 0) c.seekTo(c.duration)
+    }
 
     fun seekTo(ms: Long) = withController { c ->
         c.seekTo(ms)

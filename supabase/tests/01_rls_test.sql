@@ -291,9 +291,15 @@ select pg_temp.as_user('00000000-0000-0000-0000-00000000000e');
 insert into public.interactions (user_id, post_id, event, listen_ms) values
   (auth.uid(), '30000000-0000-0000-0000-0000000000a1', 'finish', 20000),
   (auth.uid(), '30000000-0000-0000-0000-0000000000b1', 'skip', 1500);
-select pg_temp.check(not exists (select 1 from public.for_you(50) f
-                                  where f.id in ('30000000-0000-0000-0000-0000000000a1', '30000000-0000-0000-0000-0000000000b1')),
-                     'for_you leaves out what you already heard');
+select pg_temp.check(
+  (select max(ordinality) filter (where id in ('30000000-0000-0000-0000-0000000000a2', '30000000-0000-0000-0000-0000000000b2'))
+        < min(ordinality) filter (where id in ('30000000-0000-0000-0000-0000000000a1', '30000000-0000-0000-0000-0000000000b1'))
+     from public.for_you(50) with ordinality),
+  'for_you puts what you already heard after everything new (migration 13)');
+insert into public.interactions (user_id, post_id, event) values (auth.uid(), '30000000-0000-0000-0000-0000000000b2', 'not_interested');
+select pg_temp.check(not exists (select 1 from public.for_you(50) f where f.id = '30000000-0000-0000-0000-0000000000b2'),
+                     'for_you leaves out what you marked not interested');
+delete from public.interactions where user_id = auth.uid() and event = 'not_interested';
 select pg_temp.check(not exists (select 1 from public.for_you(50) f where f.author_id = auth.uid()), 'for_you leaves out your own posts');
 select pg_temp.check(
   (select array_position(array_agg(id), '30000000-0000-0000-0000-0000000000a2') < array_position(array_agg(id), '30000000-0000-0000-0000-0000000000b2')

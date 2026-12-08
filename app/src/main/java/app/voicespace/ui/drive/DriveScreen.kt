@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -62,7 +63,10 @@ import app.voicespace.ui.visual.VisualStyle
 import app.voicespace.ui.visual.VoiceVisual
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import app.voicespace.data.post.FeedSort
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -78,27 +82,54 @@ class DriveViewModel @Inject constructor(
     posts: PostRepository,
     val player: PlayerController,
 ) : ViewModel() {
-    val feed = FeedPager(posts, viewModelScope) { Feed.ForYou }
+    /** Where posts come from: For You first; if that's empty, the newest in your communities. */
+    private val sources = listOf(Feed.ForYou, Feed.MyCommunities(FeedSort.NEW))
+    private val _source = MutableStateFlow(0)
+    val source = _source.asStateFlow()
+    val feed = FeedPager(posts, viewModelScope) { sources[_source.value] }
+    private var started = false
+    /** Queue size when the end was last reached; reaching it again with nothing new = start over. */
+    private var endedAt = -1
 
     init {
         feed.refresh()
         viewModelScope.launch {
-            // Start once the first page arrives; add later pages to the queue.
-            var started = false
             feed.ui.collect { ui ->
-                if (ui.posts.isEmpty()) return@collect
+                if (ui.loading) return@collect
+                if (ui.posts.isEmpty()) {
+                    // Nothing here: try the next source (once each), otherwise the screen says so.
+                    if (ui.error == null && _source.value < sources.lastIndex) { _source.value++; feed.refresh() }
+                    return@collect
+                }
                 if (!started) { started = true; player.playQueue(DRIVE_QUEUE, ui.posts, 0) }
                 else player.syncQueue(DRIVE_QUEUE, ui.posts)
+                // Reached the end, asked for more, and there's nothing new: go round again.
+                val p = player.ui.value
+                if (started && p.queueKey == DRIVE_QUEUE && p.ended && !ui.loadingMore && ui.endReached && endedAt == ui.posts.size) restart()
             }
         }
         viewModelScope.launch {
-            // Near the end of what's loaded (or out of posts): fetch more.
-            player.ui.collect { s ->
-                if (s.queueKey != DRIVE_QUEUE) return@collect
-                if (s.ended) { feed.retryEnd(); feed.loadMore() }
-                else if (s.queueIndex >= s.queueSize - 3) feed.loadMore()
-            }
+            // Only react when something changes (the player reports its position 5 times a second).
+            player.ui.map { Triple(it.queueKey == DRIVE_QUEUE, it.ended, it.queueIndex to it.queueSize) }
+                .distinctUntilChanged()
+                .collect { (mine, ended, pos) ->
+                    if (!mine) return@collect
+                    val (index, size) = pos
+                    when {
+                        ended && endedAt == size -> restart()        // heard it all: go round again
+                        ended -> { endedAt = size; feed.retryEnd(); feed.loadMore() }
+                        index >= size - 3 -> feed.loadMore()
+                    }
+                }
         }
+    }
+
+    /** Start again from the top (For You puts what you've heard after anything new). */
+    fun restart() {
+        started = false
+        endedAt = -1
+        _source.value = 0
+        feed.refresh()
     }
 }
 
@@ -106,6 +137,7 @@ class DriveViewModel @Inject constructor(
 fun DriveScreen(onExit: () -> Unit, vm: DriveViewModel = hiltViewModel()) {
     val ui by vm.player.ui.collectAsStateWithLifecycle()
     val feed by vm.feed.ui.collectAsStateWithLifecycle()
+    val source by vm.source.collectAsStateWithLifecycle()
     val view = LocalView.current
     DisposableEffect(Unit) {
         // The screen stays on while driving; the mini player hides (this screen shows it all).
@@ -160,18 +192,23 @@ fun DriveScreen(onExit: () -> Unit, vm: DriveViewModel = hiltViewModel()) {
                 }
                 feed.loading -> Text("Finding posts for you…", fontSize = 24.sp, color = Rift.Haze)
                 feed.error != null -> Text(feed.error ?: "", fontSize = 20.sp, color = Rift.Haze)
-                else -> Text("You're all caught up. New posts will play as soon as they arrive.", fontSize = 22.sp, color = Rift.Haze)
+                else -> Text("There's nothing to play yet. Join some communities, or tap below to look again.", fontSize = 22.sp, color = Rift.Haze)
             }
+            if (post != null && source == 1) Text(
+                "For You is empty, so this is the newest from your communities.",
+                fontSize = 14.sp, color = Rift.Muted, modifier = Modifier.padding(top = 8.dp),
+            )
             Spacer(Modifier.height(36.dp))
             // Huge targets: easy to hit without looking for long.
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                if (ui.isLoading && post != null) Box(Modifier.size(120.dp), contentAlignment = Alignment.Center) {
+                if (post == null && !feed.loading) BigButton(Icons.Rounded.Refresh, "Look for posts again", size = 120, onClick = vm::restart)
+                else if (ui.isLoading && post != null) Box(Modifier.size(120.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = Rift.Cyan, modifier = Modifier.size(64.dp))
                 } else BigButton(
                     if (ui.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     if (ui.isPlaying) "Pause" else "Play", size = 120, onClick = vm.player::toggle, enabled = post != null,
                 )
-                BigButton(Icons.Rounded.SkipNext, "Skip to the next post", size = 120, onClick = vm.player::next, enabled = post != null, filled = false)
+                if (post != null) BigButton(Icons.Rounded.SkipNext, "Skip to the next post", size = 120, onClick = vm.player::next, filled = false)
             }
             Spacer(Modifier.height(20.dp))
             Text(

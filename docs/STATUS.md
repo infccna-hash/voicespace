@@ -4,7 +4,7 @@
 
 All the code is on GitHub (`infccna-hash/voicespace`). The latest phone app is `~/VoiceSpace.apk`.
 
-Automated checks: the app builds, the 81 app tests and 78 database tests pass, and the welcome screen was checked on an emulator. Most screens haven't been tried on a real phone yet.
+Automated checks: the app builds, the 81 app tests and 80 database tests pass, and the welcome screen was checked on an emulator. Most screens haven't been tried on a real phone yet.
 
 ---
 
@@ -96,6 +96,8 @@ Automated checks: the app builds, the 81 app tests and 78 database tests pass, a
 1. **Supabase**
    - [x] Run SQL files 07–11
    - [ ] Run SQL file 12 (`20261208000012_envelope_size.sql`): lets 2-minute posts through
+   - [ ] Run SQL file 13 (`20261208000013_for_you_never_runs_dry.sql`): For You keeps playing
+     posts you've heard (after the new ones) instead of running out
    - [ ] Authentication → URL Configuration → Redirect URLs → add `voicespace://login-callback`
      (fixes the "localhost" email link)
 2. **Test on your phone** and send screenshots of anything wrong
@@ -138,5 +140,6 @@ Automated checks: the app builds, the 81 app tests and 78 database tests pass, a
 | `20261208000010_chat_list.sql` | Chat list with unread counts |
 | `20261208000011_moderation.sql` | Reports screen and auto-hide |
 | `20261208000012_envelope_size.sql` | Room for the visual data of 2-minute posts |
+| `20261208000013_for_you_never_runs_dry.sql` | For You never runs out: heard posts come after new ones |
 
 All of them are also combined in `supabase/all_in_one.sql`.
