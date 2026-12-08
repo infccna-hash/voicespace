@@ -1,0 +1,123 @@
+# VoiceSpace: Project Status
+
+*Updated: 8 December 2026*
+
+All the code is on GitHub (`infccna-hash/voicespace`). The latest phone app is `~/VoiceSpace.apk`.
+
+Automated checks: the app builds, the 72 app tests and 77 database tests pass, and the welcome screen was checked on an emulator. Most screens haven't been tried on a real phone yet.
+
+---
+
+## ✅ Built
+
+### 1. Accounts and setup
+- Sign up with email or Google, sign in and out, reset your password
+- Age check (13+ only)
+- Pick a handle, an avatar, and the communities you like
+- Edit profile, delete account from inside the app
+
+### 2. Communities
+- Search by category, join, leave, create your own
+- Members list; owners and moderators can ban members and change roles
+- Each community gets an icon drawn in the app's style
+
+### 3. Design: "from another dimension"
+- Rift look: dark space colours, glowing violet, cyan and magenta, new fonts (Unbounded + Inter)
+- New app icon and logo, welcome screen with a "breathing" logo
+- Floating bottom menu with a glowing record button
+
+### 4. Posting, TikTok-style
+- Record, or upload a sound file (MP3, M4A, WAV, OGG, FLAC), up to 2 minutes
+- **Swipe left or right through 12 sound looks**, hearing each one straight away on the loop:
+  Clear, Other dimension, Deep space, Warm studio, Concert hall, Radio, Robot, Giant, Tiny,
+  Canyon, On the phone, Anonymous
+- Buttons on the right: background music, sound effects, colours, trim, Studio
+- **Studio:**
+  - mixing table: voice, background and effects faders, with Mute and Solo
+  - noise reduction, rumble filter, de-esser, volume levelling
+  - Bass, Warmth, Clarity and Air sliders
+  - echo spaces: Room, Hall, Cathedral, Dimension
+- **Sound library:** 12 effects and 10 backgrounds, all made by the app's own sound
+  generator (no copyright issues). You can also upload your own background sound.
+- Then: title, pick a community, post
+
+### 5. Listening
+- Full-screen swipe feed (like Reels) with visuals that move with the voice
+  (9 visual styles, 6 colour sets)
+- Posts play one after another, even with the screen off; car and headset buttons work
+- Mini player while browsing, and a notification with playback controls
+
+### 6. Smart feed (algorithm)
+- **For You** learns from what you finish, skip or replay
+- It understands how each post *sounds* (energy, deep or bright voice, pace, music,
+  effects, echo): a 12-number sound fingerprint
+- It also weighs favourite communities and people, how new a post is, and how much others
+  like it, plus a bit of discovery
+- **Drive mode** (🚗): big buttons, non-stop For You, screen stays on
+- Settings: turn personalisation off, reset recommendations
+
+### 7. People
+- Six sound reactions: 👏 😂 😮 👍 ❤️ 🔥
+- Voice comments with replies
+- Follow people; profiles show their posts and follower counts
+
+### 8. Voice chat
+- One-to-one and group chats (up to 10), with messages arriving live
+- Sent and Played marks, unread badge
+- Message requests from people who don't follow you: accept, decline or block
+
+### 9. Safety
+- Report posts, comments, messages and people
+- Block people, mute communities, mark posts "Not interested"
+- Moderator reports screen (Remove or Keep)
+- Anything reported by 3+ people is hidden until a moderator reviews it
+
+### 10. Legal
+- Draft Privacy Policy, Terms of Use and Community Guidelines, readable in the app
+- **Download my data** in Settings
+
+---
+
+## ⏳ Waiting
+
+### Needs you
+1. **Supabase**
+   - [x] Run SQL files 07–11
+   - [ ] Authentication → URL Configuration → Redirect URLs → add `voicespace://login-callback`
+     (fixes the "localhost" email link)
+2. **Test on your phone** and send screenshots of anything wrong
+3. **Legal texts:** fill in your company name, address and emails, and have a lawyer review them
+   (`app/src/main/assets/legal/`)
+
+### Needs an outside service (you need to decide)
+4. **Push notifications:** need a free Firebase account (step-by-step guide when ready)
+5. **Speech-to-text:** captions, search by words and automatic moderation; needs a paid speech service
+6. **Approving posts by hand:** everything is approved automatically for now. That changes
+   once moderation (item 5) exists.
+
+### I can build these next
+7. **Android Auto:** show the app on the car's own screen (can't be tested without a car or
+   Google's car simulator)
+8. **Play Store release:** signed release version, store listing text and screenshots,
+   data safety form
+9. **Polish:** offline caching, accessibility checks, speed tuning after phone tests
+
+---
+
+## Database updates (migrations)
+
+| File | What it adds |
+|---|---|
+| `20261207000001_core.sql` | Profiles, communities, follows, blocks, reports |
+| `20261207000002_content.sql` | Posts, comments, reactions, listening data |
+| `20261207000003_chat.sql` | Voice chat |
+| `20261207000004_storage.sql` | Audio and image storage |
+| `20261207000005_remove_abandoned_communities.sql` | Cleanup of empty communities |
+| `20261207000006_feeds.sql` | Feeds (Following, Communities) |
+| `20261207000007_effects.sql` | Effects and visuals on posts |
+| `20261207000008_rift_style.sql` | Rift visual style |
+| `20261207000009_for_you.sql` | For You algorithm |
+| `20261208000010_chat_list.sql` | Chat list with unread counts |
+| `20261208000011_moderation.sql` | Reports screen and auto-hide |
+
+All of them are also combined in `supabase/all_in_one.sql`.
