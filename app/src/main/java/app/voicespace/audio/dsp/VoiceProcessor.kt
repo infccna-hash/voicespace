@@ -94,16 +94,22 @@ object VoiceProcessor {
 
     /** Stage 3: loudness, the mixing table, then the limiter. */
     fun finish(shaped: FloatArray, settings: AudioSettings, loadSound: (String) -> FloatArray?): FloatArray {
-        val punched = Compressor.punch(shaped, settings.punch)
-        val levelled = if (settings.cleanUp.level) Loudness.normalise(punched) else punched
+        // Every step makes at most one new full-length buffer, and never changes [shaped]
+        // (it's cached): a 2-minute clip is 23 MB per copy, and phones have little memory.
+        val punched = if (settings.punch > 0.01f) Compressor.punch(shaped, settings.punch) else shaped
+        val levelled = when {
+            settings.cleanUp.level -> Loudness.normalise(punched)
+            punched === shaped -> shaped.copyOf()
+            else -> punched
+        }
         // Ducking follows the voice itself, before its fader, so muting the voice to check
         // the music still shows where it will dip.
         val duck = if (settings.bed != null || settings.ambience != null || settings.duck.effects)
-            Ducking.perSample(Ducking.curve(levelled, settings.duck), levelled.size) else null
+            Ducking.curve(levelled, settings.duck) else null
         val m = settings.mix
         val voiceGain = if (m.audible(Channel.VOICE)) m.voice else 0f
         for (i in levelled.indices) levelled[i] *= voiceGain
-        return Loudness.limit(mix(levelled, settings, loadSound, duck))
+        return Loudness.limit(mixInto(levelled, settings, loadSound, duck))
     }
 
     /**
@@ -131,9 +137,24 @@ object VoiceProcessor {
     }
 
     /** Adds placed sounds and the looped bed (with short fades) on top of [voice]. */
-    fun mix(voice: FloatArray, settings: AudioSettings, loadSound: (String) -> FloatArray?, duck: FloatArray? = null): FloatArray {
-        val out = voice.copyOf()
+    fun mix(voice: FloatArray, settings: AudioSettings, loadSound: (String) -> FloatArray?, duck: FloatArray? = null): FloatArray =
+        mixInto(voice.copyOf(), settings, loadSound, duck)
+
+    /**
+     * Adds the lanes onto [out] in place. [duck] is the 10 ms ducking curve from [Ducking.curve];
+     * it's read per sample by interpolation, so no full-length gain buffer is needed.
+     */
+    private fun mixInto(out: FloatArray, settings: AudioSettings, loadSound: (String) -> FloatArray?, duck: FloatArray?): FloatArray {
         val m = settings.mix
+        val frame = SR * Ducking.FRAME_MS / 1000
+        fun duckAt(i: Int): Float {
+            if (duck == null || duck.isEmpty()) return 1f
+            val pos = i.toFloat() / frame - 0.5f
+            val a = pos.toInt().coerceIn(0, duck.size - 1)
+            val b = (a + 1).coerceAtMost(duck.size - 1)
+            val t = (pos - a).coerceIn(0f, 1f)
+            return duck[a] + (duck[b] - duck[a]) * t
+        }
         fun lane(bed: BedSettings?, channel: Channel, duckShare: Float) {
             if (bed == null || !m.audible(channel)) return
             val loop = loadSound(bed.soundKey)
@@ -142,7 +163,7 @@ object VoiceProcessor {
             for (i in out.indices) {
                 val env = minOf(1f, i / fade.toFloat(), (out.size - 1 - i) / fade.toFloat()).coerceAtLeast(0f)
                 // duckShare 1 = the full dip; 0.6 = a gentler dip for ambience.
-                val d = duck?.let { g -> Math.pow(g[i].toDouble(), duckShare.toDouble()).toFloat() } ?: 1f
+                val d = if (duck == null) 1f else duckAt(i).let { g -> if (duckShare == 1f) g else Math.pow(g.toDouble(), duckShare.toDouble()).toFloat() }
                 out[i] += loop[i % loop.size] * bed.volume * env * d
             }
         }
@@ -155,7 +176,7 @@ object VoiceProcessor {
             for (j in sound.indices) {
                 val i = start + j
                 if (i >= out.size) break
-                out[i] += sound[j] * s.gain * fx * (if (settings.duck.effects && duck != null) duck[i] else 1f)
+                out[i] += sound[j] * s.gain * fx * (if (settings.duck.effects && duck != null) duckAt(i) else 1f)
             }
         }
         return out

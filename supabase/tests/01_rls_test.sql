@@ -263,6 +263,12 @@ select pg_temp.must_fail($$insert into public.posts (community_id, author_id, au
 select pg_temp.must_fail($$insert into public.posts (community_id, author_id, audio_path, duration_ms, envelope)
                            values ('10000000-0000-0000-0000-000000000001', auth.uid(), auth.uid() || '/x.m4a', 3000, '[1,2,3]')$$,
                          'envelope must be an object');
+-- migration 12: a full 2-minute envelope (3600 frames x 4 curves) fits
+insert into public.posts (community_id, author_id, audio_path, duration_ms, envelope)
+select '10000000-0000-0000-0000-000000000001', auth.uid(), auth.uid() || '/long.m4a', 120000,
+       jsonb_build_object('v', 1, 'fps', 30, 'rms', a, 'low', a, 'mid', a, 'high', a)
+from (select jsonb_agg((random() * 100)::int) a from generate_series(1, 3600)) g;
+select pg_temp.check(exists(select 1 from public.posts where audio_path like '%/long.m4a'), '2-minute envelope accepted');
 
 -- ── rift style (migration 08)
 reset role;

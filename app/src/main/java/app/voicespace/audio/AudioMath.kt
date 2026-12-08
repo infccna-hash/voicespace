@@ -60,21 +60,27 @@ object AudioMath {
      * (~300 Hz – 3 kHz) and treble (> 3 kHz) levels, [ENVELOPE_FPS] times a second.
      */
     fun visualEnvelope(x: FloatArray, sampleRate: Int = SAMPLE_RATE): VisualEnvelope {
-        fun band(vararg filters: app.voicespace.audio.dsp.Biquad): List<Float> {
-            val y = x.copyOf()
-            filters.forEach { it.processInPlace(y) }
-            return envelope(y, ENVELOPE_FPS, sampleRate)
+        // All four curves in one pass, filtering sample by sample (no copies of the clip).
+        val frame = max(1, sampleRate / ENVELOPE_FPS)
+        val frames = (x.size + frame - 1) / frame
+        val sums = Array(4) { DoubleArray(frames) }
+        val low = app.voicespace.audio.dsp.Biquad.lowPass(300.0, sampleRate)
+        val midHp = app.voicespace.audio.dsp.Biquad.highPass(300.0, sampleRate)
+        val midLp = app.voicespace.audio.dsp.Biquad.lowPass(3000.0, sampleRate)
+        val high = app.voicespace.audio.dsp.Biquad.highPass(3000.0, sampleRate)
+        for (i in x.indices) {
+            val v = x[i].toDouble()
+            val f = i / frame
+            val l = low.process(v).toFloat().toDouble()
+            val m = midLp.process(midHp.process(v).toFloat().toDouble()).toFloat().toDouble()
+            val h = high.process(v).toFloat().toDouble()
+            sums[0][f] += v * v; sums[1][f] += l * l; sums[2][f] += m * m; sums[3][f] += h * h
         }
-        return VisualEnvelope(
-            fps = ENVELOPE_FPS,
-            rms = VisualEnvelope.quantise(envelope(x, ENVELOPE_FPS, sampleRate)),
-            low = VisualEnvelope.quantise(band(app.voicespace.audio.dsp.Biquad.lowPass(300.0, sampleRate))),
-            mid = VisualEnvelope.quantise(band(
-                app.voicespace.audio.dsp.Biquad.highPass(300.0, sampleRate),
-                app.voicespace.audio.dsp.Biquad.lowPass(3000.0, sampleRate),
-            )),
-            high = VisualEnvelope.quantise(band(app.voicespace.audio.dsp.Biquad.highPass(3000.0, sampleRate))),
-        )
+        fun curve(s: DoubleArray) = VisualEnvelope.quantise(normalise(FloatArray(frames) { i ->
+            val n = min(x.size, (i + 1) * frame) - i * frame
+            sqrt(s[i] / n).toFloat()
+        }))
+        return VisualEnvelope(fps = ENVELOPE_FPS, rms = curve(sums[0]), low = curve(sums[1]), mid = curve(sums[2]), high = curve(sums[3]))
     }
 
     /** Scale so the maximum is 1; near-silence (max below -50 dBFS) is left as is. */

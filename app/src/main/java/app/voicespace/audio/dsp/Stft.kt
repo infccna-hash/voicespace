@@ -13,7 +13,10 @@ class Stft(val size: Int = 1024, val hop: Int = size / 4) {
 
     fun run(x: FloatArray, process: (re: DoubleArray, im: DoubleArray, frame: Int) -> Unit): FloatArray {
         val padded = x.size + 2 * size
-        val out = DoubleArray(padded)
+        // Overlap-add into a one-frame ring; finished samples go straight to the output, so
+        // memory stays small however long the clip is.
+        val out = FloatArray(x.size)
+        val acc = DoubleArray(size)
         val re = DoubleArray(size)
         val im = DoubleArray(size)
         var frame = 0
@@ -30,11 +33,17 @@ class Stft(val size: Int = 1024, val hop: Int = size / 4) {
             for (k in 1 until size / 2) { re[size - k] = re[k]; im[size - k] = -im[k] }
             im[0] = 0.0; im[size / 2] = 0.0
             fft.inverse(re, im)
-            for (i in 0 until size) out[pos + i] += re[i] * window[i] * norm
+            for (i in 0 until size) acc[i] += re[i] * window[i] * norm
+            // Samples pos..pos+hop are final now (later frames start after them).
+            for (i in 0 until hop) { val o = pos + i - size; if (o in out.indices) out[o] = acc[i].toFloat() }
+            System.arraycopy(acc, hop, acc, 0, size - hop)
+            java.util.Arrays.fill(acc, size - hop, size, 0.0)
             pos += hop
             frame++
         }
-        return FloatArray(x.size) { out[it + size].toFloat() }
+        // Tail: whatever remains in the ring (beyond the last full frame).
+        for (i in 0 until size) { val o = pos + i - size; if (o in out.indices) out[o] = acc[i].toFloat() }
+        return out
     }
 
     /** Number of frames [run] will produce for [length] samples. */

@@ -19,21 +19,16 @@ object Loudness {
         val step = block / 4                     // 75% overlap
         if (x.size < block) return Double.NEGATIVE_INFINITY
         val filters = Biquad.kWeighting48k()
-        val sq = DoubleArray(x.size)
-        for (i in x.indices) {
+        // Energy per 100 ms step, computed as we go (no full-length buffers: a 2-minute clip
+        // would otherwise need two extra 46 MB arrays). A 400 ms block is 4 steps.
+        val steps = DoubleArray(x.size / step)
+        for (i in 0 until steps.size * step) {
             var v = x[i].toDouble()
             for (f in filters) v = f.process(v)
-            sq[i] = v * v
+            steps[i / step] += v * v
         }
-        // Running sum for block means.
-        val prefix = DoubleArray(sq.size + 1)
-        for (i in sq.indices) prefix[i + 1] = prefix[i] + sq[i]
         val blocks = ArrayList<Double>()
-        var start = 0
-        while (start + block <= x.size) {
-            blocks += (prefix[start + block] - prefix[start]) / block
-            start += step
-        }
+        for (b in 0..steps.size - 4) blocks += (steps[b] + steps[b + 1] + steps[b + 2] + steps[b + 3]) / block
         fun lufs(ms: Double) = -0.691 + 10 * log10(ms)
         val aboveAbs = blocks.filter { it > 0 && lufs(it) > ABSOLUTE_GATE }
         if (aboveAbs.isEmpty()) return Double.NEGATIVE_INFINITY
@@ -51,7 +46,8 @@ object Loudness {
         if (measured.isInfinite() || measured < -55) return limit(x.copyOf(), sr = sr)
         val gainDb = min(20.0, target - measured)
         val g = 10.0.pow(gainDb / 20).toFloat()
-        val out = FloatArray(x.size) { x[it] * g }
+        val out = FloatArray(x.size)
+        for (i in x.indices) out[i] = x[i] * g
         return limit(out, sr = sr)
     }
 
@@ -62,19 +58,20 @@ object Loudness {
     fun limit(x: FloatArray, ceiling: Float = CEILING, sr: Int = 48_000): FloatArray {
         val look = sr * 5 / 1000                    // 5 ms
         val release = exp(-1.0 / (sr * 0.08))       // 80 ms
-        // Required gain per sample, then a sliding minimum over the look-ahead window.
-        val need = FloatArray(x.size) { val a = abs(x[it]); if (a > ceiling) ceiling / a else 1f }
-        val ahead = FloatArray(x.size)
+        // Required gain per sample, then a sliding minimum over the look-ahead window, computed
+        // in one forward pass (samples ahead of i are still untouched) with no extra buffers.
+        fun need(j: Int): Float { val a = abs(x[j]); return if (a > ceiling) ceiling / a else 1f }
         val dq = ArrayDeque<Int>()
-        for (i in x.size - 1 downTo 0) {
-            while (dq.isNotEmpty() && need[dq.last()] >= need[i]) dq.removeLast()
-            dq.addLast(i)
-            while (dq.first() > i + look) dq.removeFirst()
-            ahead[i] = need[dq.first()]
-        }
+        var next = 0
         var g = 1.0
         for (i in x.indices) {
-            val target = ahead[i].toDouble()
+            while (next < x.size && next <= i + look) {
+                val nv = need(next)
+                while (dq.isNotEmpty() && need(dq.last()) >= nv) dq.removeLast()
+                dq.addLast(next); next++
+            }
+            while (dq.first() < i) dq.removeFirst()
+            val target = need(dq.first()).toDouble()
             g = if (target < g) target else target + (g - target) * release
             x[i] = (x[i] * g).toFloat().coerceIn(-ceiling, ceiling)
         }

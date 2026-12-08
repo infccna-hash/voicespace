@@ -1216,6 +1216,17 @@ revoke execute on function public.auto_hide_reported() from public, anon, authen
 
 commit;
 
+-- ===== supabase/migrations/20261208000012_envelope_size.sql
+-- A 2-minute post's visual envelope (30 frames a second, 4 curves) is about 175 KB as jsonb,
+-- which the old 120 KB limit rejected: posts longer than ~80 seconds couldn't be published.
+begin;
+
+alter table public.posts drop constraint if exists posts_envelope_check;
+alter table public.posts add constraint posts_envelope_check check (
+  envelope is null or (jsonb_typeof(envelope) = 'object' and pg_column_size(envelope) < 400000));
+
+commit;
+
 -- ===== supabase/seed.sql
 -- Starter communities so onboarding's "pick 3+" has something to show on a fresh database.
 -- owner_id is null: these are house communities until staff assign moderators.

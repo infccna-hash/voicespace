@@ -34,5 +34,23 @@ data class VisualEnvelope(
 
     companion object {
         fun quantise(values: List<Float>): List<Int> = values.map { (it * 100).roundToInt().coerceIn(0, 100) }
+
+        /**
+         * A rougher stand-in built from the post's waveform (always loaded with the post), used
+         * when the full envelope can't be fetched, so the visual still moves with the voice.
+         */
+        fun fromWaveform(waveform: List<Float>, durationMs: Long, fps: Int = AudioMath.ENVELOPE_FPS): VisualEnvelope? {
+            if (waveform.isEmpty() || durationMs <= 0) return null
+            val frames = (durationMs * fps / 1000).toInt().coerceAtLeast(1)
+            val rms = List(frames) { f ->
+                val pos = f.toFloat() / frames * waveform.size
+                val a = pos.toInt().coerceIn(0, waveform.size - 1)
+                val b = (a + 1).coerceAtMost(waveform.size - 1)
+                val t = pos - a
+                waveform[a] + (waveform[b] - waveform[a]) * t
+            }
+            val q = quantise(rms)
+            return VisualEnvelope(fps = fps, rms = q, low = q, mid = q, high = q.map { it / 2 })
+        }
     }
 }

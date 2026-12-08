@@ -24,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import app.voicespace.audio.VisualEnvelope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -180,9 +181,12 @@ class PlayerController @Inject constructor(
 
     private fun fetchEnvelope(post: Post) = scope.launch {
         // The visual can start without it; it just stays calm until the envelope arrives.
-        safeCall { posts.envelope(post.id) }.onSuccess { env ->
-            _ui.update { if (it.post?.id == post.id) it.copy(envelope = env) else it }
-        }
+        // One retry for a flaky network; if it still fails (or the post has none), animate
+        // from the waveform rather than leaving the visual frozen.
+        val env = safeCall { posts.envelope(post.id) }.getOrNull()?.takeIf { it.rms.isNotEmpty() }
+            ?: run { delay(1500); safeCall { posts.envelope(post.id) }.getOrNull()?.takeIf { it.rms.isNotEmpty() } }
+            ?: VisualEnvelope.fromWaveform(post.waveform, post.durationMs)
+        _ui.update { if (it.post?.id == post.id) it.copy(envelope = env) else it }
     }
 
     // ── queue ──────────────────────────────────────────────────────────────────────────────

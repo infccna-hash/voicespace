@@ -55,7 +55,8 @@ private const val DUCK_POINTS = 120
 /** Sound key for the person's own background sound. */
 const val CUSTOM_BED = "custom_bed"
 /** Longest own background sound kept (it loops). */
-const val MAX_BED_MS = 3 * 60_000L
+/** A background loops, so it never needs to be longer than the longest post. */
+const val MAX_BED_MS = 2 * 60_000L
 
 enum class RecordPhase { READY, RECORDING, REVIEW, PUBLISHING }
 
@@ -136,7 +137,7 @@ class RecordViewModel @Inject constructor(
     /** Finished mixes by settings, so swiping back to a look is instant. */
     private val finished = object : LinkedHashMap<Pair<Trim, AudioSettings>, FloatArray>(8, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<Trim, AudioSettings>, FloatArray>?) =
-            size > (if (_ui.value.trimmedMs > 30_000) 2 else 6)
+            size > (if (_ui.value.trimmedMs > 30_000) 1 else 6)
     }
     private var prefetchJob: Job? = null
     /** Placed sounds in raw-recording time, so trimming never loses or shifts them. */
@@ -227,6 +228,7 @@ class RecordViewModel @Inject constructor(
     fun importBed(uri: Uri, name: String?) {
         if (_ui.value.importing) return
         stopPreview()
+        freeMemory() // make room: decoding a song needs a lot of memory for a moment
         _ui.update { it.copy(importing = true, error = null) }
         viewModelScope.launch {
             safeCall {
@@ -410,7 +412,7 @@ class RecordViewModel @Inject constructor(
     }
 
     /** Re-processes the trimmed clip with the current settings in the background. */
-    private fun render(debounceMs: Long = 0) {
+    private fun render(debounceMs: Long = 0, retry: Boolean = true) {
         renderJob?.cancel()
         rendered?.cancel()
         val s = _ui.value
@@ -433,8 +435,9 @@ class RecordViewModel @Inject constructor(
             ensureActive()
             _ui.update { it.copy(renderProgress = 0.4f) }
             val colKey = ColourKey(cKey, settings.effect, settings.eq, c.deEss)
+            // Long clips: don't keep this middle stage (saves up to 23 MB).
             val coloured = colouredCache?.takeIf { it.first == colKey }?.second
-                ?: VoiceProcessor.colour(clean, settings).also { colouredCache = colKey to it }
+                ?: VoiceProcessor.colour(clean, settings).also { colouredCache = if (trim.end - trim.start > 60_000) null else colKey to it }
             ensureActive()
             _ui.update { it.copy(renderProgress = 0.6f) }
             val sKey = ShapeKey(colKey, settings.space)
@@ -447,13 +450,33 @@ class RecordViewModel @Inject constructor(
         rendered = deferred
         renderJob = viewModelScope.launch {
             safeCall { deferred.await() }
-                .onSuccess { out -> onRendered(out, trim, settings) }
-                .onFailure { e ->
-                    if (e !is kotlinx.coroutines.CancellationException) {
-                        _ui.update { it.copy(rendering = false, error = "Couldn't apply the effect: ${e.userMessage()}") }
-                    }
+                .onSuccess { out ->
+                    safeCall { onRendered(out, trim, settings) }.onFailure { e -> renderFailed(e, retry) }
                 }
+                .onFailure { e -> renderFailed(e, retry) }
         }
+    }
+
+    /** Out of memory: free every cache and try once more; otherwise say what to do. */
+    private fun renderFailed(e: Throwable, retry: Boolean) {
+        if (e is kotlinx.coroutines.CancellationException) return
+        if (e is OutOfMemoryError) {
+            freeMemory()
+            if (retry) { render(retry = false); return }
+            _ui.update {
+                it.copy(rendering = false, error = "Your phone ran out of memory for this. Try trimming the clip, or remove the music.")
+            }
+            return
+        }
+        _ui.update { it.copy(rendering = false, error = "Couldn't apply the effect: ${e.userMessage()}") }
+    }
+
+    /** Drops everything that can be rebuilt (keeps the recording and the clean-up). */
+    private fun freeMemory() {
+        prefetchJob?.cancel()
+        synchronized(finished) { finished.clear() }
+        colouredCache = null; shapedCache = null
+        System.gc()
     }
 
     private suspend fun onRendered(out: FloatArray, trim: Trim, settings: AudioSettings) {
@@ -486,7 +509,7 @@ class RecordViewModel @Inject constructor(
             .map { it.apply(s.audio) }
             .filter { st -> synchronized(finished) { finished[trim to st] } == null }
         if (wanted.isEmpty()) return
-        prefetchJob = viewModelScope.launch(Dispatchers.Default) {
+        prefetchJob = viewModelScope.launch(Dispatchers.Default + kotlinx.coroutines.CoroutineExceptionHandler { _, _ -> freeMemory() }) {
             for (st in wanted) {
                 if (clean.first.trim != trim || clean.first.noise != st.cleanUp.noise || clean.first.rumble != st.cleanUp.rumble) return@launch
                 val out = VoiceProcessor.finish(VoiceProcessor.space(VoiceProcessor.colour(clean.second, st), st.space), st, loadSound)
