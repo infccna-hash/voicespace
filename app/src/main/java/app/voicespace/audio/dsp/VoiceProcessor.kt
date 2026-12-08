@@ -104,21 +104,21 @@ object VoiceProcessor {
         // Every step makes at most one new full-length buffer, and never changes [shaped]
         // (it's cached): a 2-minute clip is 23 MB per copy, and phones have little memory.
         val punched = if (settings.punch > 0.01f) Compressor.punch(shaped, settings.punch) else shaped
-        val levelled = when {
-            settings.cleanUp.level -> Loudness.normalise(punched)
-            punched === shaped -> shaped.copyOf()
-            else -> punched
-        }
         val m = settings.mix
         val voiceGain = if (m.audible(Channel.VOICE)) m.voice else 0f
         // Radio intro/outro: room for the music before the first word and after the last.
-        val (intro, outro) = padding(levelled.size, settings)
-        val voice = if (intro + outro == 0) levelled else FloatArray(intro + levelled.size + outro).also { levelled.copyInto(it, intro) }
+        val voiceSamples = punched.size
+        val (intro, outro) = padding(voiceSamples, settings)
+        // The one buffer for the whole mix: the voice is levelled straight into it, after the intro.
+        val voice = FloatArray(intro + voiceSamples + outro)
+        val level = if (settings.cleanUp.level) Loudness.normaliseGain(punched) else 1f
+        for (i in 0 until voiceSamples) voice[intro + i] = punched[i] * level
+        if (settings.cleanUp.level) Loudness.limit(voice)
         // Ducking follows the voice itself, before its fader, so muting the voice to check
         // the music still shows where it will dip.
         val duck = if (settings.bed != null || settings.ambience != null || settings.duck.effects)
             Ducking.curve(voice, settings.duck) else null
-        for (i in intro until intro + levelled.size) voice[i] *= voiceGain
+        for (i in intro until intro + voiceSamples) voice[i] *= voiceGain
         return Loudness.limit(mixInto(voice, settings, loadSound, duck, soundOffset = intro, fadeOutSamples = if (outro > 0) SR * 3 / 2 else SR / 2))
     }
 
@@ -135,12 +135,12 @@ object VoiceProcessor {
     /** Milliseconds of music intro before the voice starts in the finished mix. */
     fun introMs(voiceSamples: Int, settings: AudioSettings): Long = padding(voiceSamples, settings).first * 1000L / SR
 
-    /** The ducking curve (10 ms steps) for the finished mix, from the voice alone, for display. */
-    fun duckCurve(voice: FloatArray, settings: AudioSettings): FloatArray {
-        val (intro, outro) = padding(voice.size, settings)
-        val padded = if (intro + outro == 0) voice else FloatArray(intro + voice.size + outro).also { voice.copyInto(it, intro) }
-        return Ducking.curve(padded, settings.duck)
-    }
+    /**
+     * The ducking curve (10 ms steps) across a finished mix of [mixSamples] whose voice starts
+     * [introSamples] in, from the voice alone, for display (no copy of the voice is made).
+     */
+    fun duckCurve(voice: FloatArray, settings: AudioSettings, introSamples: Int, mixSamples: Int): FloatArray =
+        Ducking.curve(voice, settings.duck, frames = mixSamples / Ducking.FRAME, offsetFrames = introSamples / Ducking.FRAME)
 
     /**
      * Prepares a sound from the phone to be looped as a background: brought to the library's

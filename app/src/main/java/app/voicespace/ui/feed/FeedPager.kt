@@ -63,7 +63,8 @@ class FeedPager(
     }
 
     /** For feeds that refill themselves (For You): allow another try after reaching the end. */
-    fun retryEnd() = _ui.update { it.copy(endReached = false) }
+    /** Ask again at the end of the list (also after a failed attempt, e.g. a moment offline). */
+    fun retryEnd() = _ui.update { it.copy(endReached = false, error = null) }
 
     fun removeAuthor(authorId: String) = _ui.update { s -> s.copy(posts = s.posts.filterNot { it.authorId == authorId }) }
 

@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -48,22 +50,51 @@ class SessionManager @Inject constructor(
     @OptIn(ExperimentalCoroutinesApi::class)
     val state: StateFlow<AppState> =
         if (!AppConfig.isSupabaseConfigured) MutableStateFlow(AppState.NotConfigured)
-        else combine(ageGate.blocked, auth.sessionStatus, refreshTick) { blocked, status, _ -> blocked to status }
-            .flatMapLatest { (blocked, status) ->
+        else combine(
+            ageGate.blocked,
+            // Only *who* is signed in matters here. The login token is renewed when the app comes
+            // back to the front and about every hour; each renewal is a new Authenticated status.
+            // Reacting to those rebuilt the whole app (back to For You, drafts lost), and a failed
+            // renewal while offline showed an error screen. Now they're ignored.
+            auth.sessionStatus.map { it.who() }.distinctUntilChanged(),
+            refreshTick,
+        ) { blocked, who, _ -> blocked to who }
+            .flatMapLatest { (blocked, who) ->
                 flow {
                     when {
                         blocked -> emit(AppState.AgeBlocked)
-                        status is SessionStatus.Initializing -> emit(AppState.Loading)
-                        status is SessionStatus.NotAuthenticated -> emit(AppState.SignedOut)
-                        else -> {
-                            // Authenticated, or a refresh failure while we still hold a session.
-                            emit(AppState.Loading)
-                            emit(resolveSignedIn())
+                        who == Who.Starting -> emit(AppState.Loading)
+                        who == Who.Nobody -> emit(AppState.SignedOut)
+                        who is Who.User && who.id != null -> {
+                            if (state.value !is AppState.Ready) emit(AppState.Loading)
+                            emit(resolveSignedIn(who.id))
                         }
+                        // Opened offline with an expired login: the library keeps retrying, and
+                        // the app carries on as soon as it gets through.
+                        else -> emit(AppState.Error("You're offline. Check your connection and try again."))
                     }
                 }
             }
             .stateIn(scope, SharingStarted.Eagerly, AppState.Loading)
+
+    /** Who the session belongs to, ignoring token renewals. */
+    private sealed interface Who {
+        data object Starting : Who
+        data object Nobody : Who
+        data class User(val id: String?) : Who
+    }
+
+    /** The last person seen signed in. A failed renewal (offline) is still them. */
+    @Volatile private var lastUserId: String? = null
+
+    private fun SessionStatus.who(): Who = when (this) {
+        is SessionStatus.Initializing -> Who.Starting
+        is SessionStatus.NotAuthenticated -> Who.Nobody.also { lastUserId = null }
+        is SessionStatus.Authenticated -> Who.User(session.user?.id ?: auth.currentUserId).also { if (it.id != null) lastUserId = it.id }
+        // RefreshFailure: the login ran out while offline. The library has no user to give us
+        // then, so it's whoever was signed in a moment ago.
+        else -> Who.User(lastUserId)
+    }
 
     /** Re-read the profile after something changed it (age confirmed, handle set, onboarding done). */
     fun refresh() {
@@ -74,8 +105,7 @@ class SessionManager @Inject constructor(
         scope.launch { safeCall { auth.signOut() } }
     }
 
-    private suspend fun resolveSignedIn(): AppState {
-        val uid = auth.currentUserId ?: return AppState.SignedOut
+    private suspend fun resolveSignedIn(uid: String): AppState {
         return safeCall {
             var profile = profiles.getProfile(uid) ?: run {
                 // No profile: either it's being created, or the account was deleted elsewhere.

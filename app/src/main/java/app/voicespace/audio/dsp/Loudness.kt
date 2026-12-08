@@ -42,10 +42,7 @@ object Loudness {
      * alone (no point boosting noise by 40 dB). Gain is capped at +20 dB.
      */
     fun normalise(x: FloatArray, target: Double = TARGET_LUFS, sr: Int = 48_000): FloatArray {
-        val measured = integrated(x, sr)
-        if (measured.isInfinite() || measured < -55) return limit(x.copyOf(), sr = sr)
-        val gainDb = min(20.0, target - measured)
-        val g = 10.0.pow(gainDb / 20).toFloat()
+        val g = normaliseGain(x, target, sr)
         val out = FloatArray(x.size)
         for (i in x.indices) out[i] = x[i] * g
         return limit(out, sr = sr)
@@ -55,6 +52,13 @@ object Loudness {
      * Look-ahead peak limiter: gain follows the upcoming peak with a fast attack and slow
      * release, so nothing exceeds [ceiling] and there is no audible clipping.
      */
+    /** The gain [normalise] applies before limiting: up to +20 dB; silence and noise are left as they are. */
+    fun normaliseGain(x: FloatArray, target: Double = TARGET_LUFS, sr: Int = 48_000): Float {
+        val measured = integrated(x, sr)
+        if (measured.isInfinite() || measured < -55) return 1f
+        return 10.0.pow(min(20.0, target - measured) / 20).toFloat()
+    }
+
     fun limit(x: FloatArray, ceiling: Float = CEILING, sr: Int = 48_000): FloatArray {
         val look = sr * 5 / 1000                    // 5 ms
         val release = exp(-1.0 / (sr * 0.08))       // 80 ms

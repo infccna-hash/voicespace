@@ -143,7 +143,7 @@ fun RecordScreen(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
         val obs = LifecycleEventObserver { _, e ->
-            if (e == Lifecycle.Event.ON_STOP) vm.pauseLoop() else if (e == Lifecycle.Event.ON_START) vm.resumeLoop()
+            if (e == Lifecycle.Event.ON_STOP) { vm.pauseLoop(); vm.onBackground() } else if (e == Lifecycle.Event.ON_START) vm.resumeLoop()
         }
         lifecycle.addObserver(obs)
         onDispose { lifecycle.removeObserver(obs); vm.pauseLoop() }
@@ -270,7 +270,9 @@ private fun LooksScreen(ui: RecordUi, vm: RecordViewModel, onNext: () -> Unit, o
     }
     // Undo (or anything else) can change the choice; follow it.
     LaunchedEffect(selected) { if (pager.settledPage != selected) pager.scrollToPage(selected) }
-    var tool by remember { mutableStateOf<Tool?>(null) }
+    // Saved, so a sheet that opened the file picker is back (and gets the picked file) even if
+    // the screen was rebuilt while the picker was open.
+    var tool by rememberSaveable { mutableStateOf<Tool?>(null) }
     var studio by rememberSaveable { mutableStateOf(false) }
     if (studio) StudioScreen(ui, vm, onClose = { studio = false }, onOpenMusic = { studio = false; tool = Tool.MUSIC })
 
@@ -546,17 +548,25 @@ internal fun DuckingControls(ui: RecordUi, vm: RecordViewModel, simple: Boolean 
             Text("Radio ducking", color = Rift.Starlight, fontWeight = FontWeight.SemiBold)
             Text("You talk: music goes down. You stop: it comes back up.", color = Rift.Muted, fontSize = 12.sp)
         }
-        androidx.compose.material3.Switch(checked = d.on, onCheckedChange = { vm.setDuck(d.copy(on = it)) })
+        androidx.compose.material3.Switch(checked = d.on, onCheckedChange = { on -> vm.setDuck { it.copy(on = on) } })
     }
     if (!d.on) return
     // The curve: full height = full music. It dips where you speak.
     if (ui.duckCurve.isNotEmpty()) {
         val curve = ui.duckCurve
         androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(56.dp).padding(vertical = 6.dp).clip(RoundedCornerShape(8.dp)).background(Rift.Nebula)) {
+            // Drawn on the finished mix's timeline: music intro, your kept voice, outro.
             val w = size.width / curve.size
-            ui.waveform.takeIf { it.isNotEmpty() }?.let { bars ->
-                val bw = size.width / bars.size
-                bars.forEachIndexed { i, v -> drawRect(Rift.Cyan.copy(alpha = 0.25f), androidx.compose.ui.geometry.Offset(i * bw, size.height * (1 - v)), androidx.compose.ui.geometry.Size(bw * 0.7f, size.height * v)) }
+            val mixMs = ui.mixMs.coerceAtLeast(1).toFloat()
+            ui.waveform.takeIf { it.isNotEmpty() && ui.clipMs > 0 }?.let { bars ->
+                val barMs = ui.clipMs.toFloat() / bars.size
+                val bw = size.width * barMs / mixMs
+                bars.forEachIndexed { i, v ->
+                    val t = i * barMs
+                    if (t < ui.trimStartMs || t >= ui.trimEndMs) return@forEachIndexed
+                    val x = (ui.introMs + t - ui.trimStartMs) / mixMs * size.width
+                    drawRect(Rift.Cyan.copy(alpha = 0.25f), androidx.compose.ui.geometry.Offset(x, size.height * (1 - v)), androidx.compose.ui.geometry.Size(bw * 0.7f, size.height * v))
+                }
             }
             val path = androidx.compose.ui.graphics.Path()
             curve.forEachIndexed { i, g ->
@@ -570,20 +580,20 @@ internal fun DuckingControls(ui: RecordUi, vm: RecordViewModel, simple: Boolean 
     if (simple) return
     LabeledSlider(
         "How much", -d.depthDb, -app.voicespace.audio.dsp.DuckSettings.MAX_DB..-app.voicespace.audio.dsp.DuckSettings.MIN_DB,
-        { vm.setDuck(d.copy(depthDb = -it)) }, valueText = "${d.depthDb.toInt()} dB",
+        { vm.setDuckDepth(-it) }, valueText = "${d.depthDb.toInt()} dB",
     )
     Text("How fast", color = Rift.Haze, fontSize = 13.sp)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         app.voicespace.audio.dsp.DuckSpeed.entries.forEach { sp ->
-            FilterChip(selected = d.speed == sp, onClick = { vm.setDuck(d.copy(speed = sp)) }, label = { Text(sp.label) })
+            FilterChip(selected = d.speed == sp, onClick = { vm.setDuck { it.copy(speed = sp) } }, label = { Text(sp.label) })
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        androidx.compose.material3.Checkbox(checked = d.introOutro, onCheckedChange = { vm.setDuck(d.copy(introOutro = it)) })
+        androidx.compose.material3.Checkbox(checked = d.introOutro, onCheckedChange = { on -> vm.setDuck { it.copy(introOutro = on) } })
         Text("Music intro and outro (plays before you start and after you finish)", color = Rift.Haze, fontSize = 13.sp)
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        androidx.compose.material3.Checkbox(checked = d.effects, onCheckedChange = { vm.setDuck(d.copy(effects = it)) })
+        androidx.compose.material3.Checkbox(checked = d.effects, onCheckedChange = { on -> vm.setDuck { it.copy(effects = on) } })
         Text("Duck sound effects too", color = Rift.Haze, fontSize = 13.sp)
     }
 }
@@ -647,7 +657,8 @@ private fun TrimPanel(ui: RecordUi, vm: RecordViewModel) {
         val keepEnd = ui.trimEndMs.toFloat() / clip
         Waveform(
             bars = ui.waveform.mapIndexed { i, v -> val at = (i + 0.5f) / ui.waveform.size; if (at < keepStart || at > keepEnd) v * 0.35f else v },
-            progress = ui.previewPositionMs?.let { (ui.trimStartMs + it).toFloat() / clip } ?: 0f,
+            // The loop plays the finished mix: take off the music intro, and hold at the ends.
+            progress = ui.previewPositionMs?.let { (ui.trimStartMs + (it - ui.introMs).coerceIn(0, ui.trimmedMs)).toFloat() / clip } ?: 0f,
             playedColor = Rift.Cyan, idleColor = Rift.Cyan.copy(alpha = 0.35f), modifier = Modifier.fillMaxSize(),
         )
     }

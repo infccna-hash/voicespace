@@ -276,7 +276,7 @@ private fun Timeline(ui: RecordUi, onRemove: (Int) -> Unit) {
         }
     }
     val playhead = ui.previewPositionMs?.let { it.toFloat() / totalMs }
-    val introMs = app.voicespace.audio.dsp.VoiceProcessor.introMs(app.voicespace.audio.AudioMath.msToSamples(ui.trimmedMs), ui.audio)
+    val introMs = ui.introMs // from the last mix (includes any echo tail), like the sound itself
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Rift.Nebula.copy(alpha = 0.7f))
             .border(1.dp, Rift.Line, RoundedCornerShape(18.dp)).padding(14.dp),

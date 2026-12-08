@@ -118,6 +118,29 @@ class DuckingTest {
         assertEquals(v.size, VoiceProcessor.finish(v, AudioSettings(cleanUp = CleanUpSettings(level = false)), { null }).size)
     }
 
+    @Test fun displayCurveLinesUpWithTheMix() {
+        // The line drawn on screen is made from the voice alone (no padded copy), shifted by the
+        // intro; it must match the curve the mix really uses.
+        val v = voice(4.0) { it in 0.5..1.8 || it in 2.6..3.5 }
+        val settings = AudioSettings(cleanUp = CleanUpSettings(level = false), bed = BedSettings("m", 0.5f))
+        val (intro, outro) = VoiceProcessor.padding(v.size, settings)
+        val mixSamples = intro + v.size + outro
+        val shown = VoiceProcessor.duckCurve(v, settings, intro, mixSamples)
+        val real = Ducking.curve(FloatArray(intro).let { it + v + FloatArray(outro) }, settings.duck)
+        assertEquals(real.size, shown.size)
+        val worst = shown.indices.maxOf { kotlin.math.abs(shown[it] - real[it]) }
+        assertTrue("display curve off by $worst", worst < 0.05f)
+    }
+
+    @Test fun levellingIntoTheMixBufferMatchesNormalise() {
+        // finish() now levels the voice straight into the mix buffer; same result as before.
+        val v = voice(3.0) { it in 0.4..2.5 }.map { it * 0.2f }.toFloatArray()
+        val out = VoiceProcessor.finish(v, AudioSettings(cleanUp = CleanUpSettings(level = true)), { null })
+        val expected = Loudness.limit(Loudness.normalise(v))
+        assertEquals(expected.size, out.size)
+        assertEquals(Loudness.integrated(expected), Loudness.integrated(out), 0.2)
+    }
+
     @Test fun punchEvensOutLoudAndQuietParts() {
         val x = FloatArray(2 * sr) { i ->
             val a = if (i < sr) 0.8f else 0.1f

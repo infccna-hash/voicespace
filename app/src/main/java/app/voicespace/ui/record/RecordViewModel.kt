@@ -103,6 +103,8 @@ data class RecordUi(
     val padHit: String? = null,
     /** Length of the finished mix (the voice plus any music intro and outro). */
     val mixMs: Long = 0,
+    /** Where your voice starts in the finished mix (after the music intro). */
+    val introMs: Long = 0,
     /** There's a change to undo. */
     val canUndo: Boolean = false,
 ) {
@@ -139,8 +141,8 @@ class RecordViewModel @Inject constructor(
     private var wantLoop = false
     private var loopTicker: Job? = null
     /** Finished mixes by settings, so swiping back to a look is instant. */
-    private val finished = object : LinkedHashMap<Pair<Trim, AudioSettings>, FloatArray>(8, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<Trim, AudioSettings>, FloatArray>?) =
+    private val finished = object : LinkedHashMap<Pair<Trim, AudioSettings>, Mix>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<Trim, AudioSettings>, Mix>?) =
             size > (if (_ui.value.trimmedMs > 30_000) 1 else 6)
     }
     private var prefetchJob: Job? = null
@@ -151,10 +153,12 @@ class RecordViewModel @Inject constructor(
     private data class Snapshot(
         val audio: AudioSettings, val rawSounds: List<SoundPlacement>, val look: SoundLook, val scene: SoundScene?,
         val style: VisualStyle, val palette: VisualPalette, val trimStart: Long, val trimEnd: Long,
-        val beforeScene: AudioSettings?, val pads: List<String>,
+        val beforeScene: AudioSettings?,
     )
     private val history = ArrayDeque<Snapshot>()
     private var lastCheckpointAt = 0L
+    /** The control behind the last undo step, so one drag is one step but two controls are two. */
+    private var lastGesture: String? = null
 
     /** Placed sounds in raw-recording time, so trimming never loses or shifts them. */
     private var rawSounds: List<SoundPlacement> = emptyList()
@@ -169,10 +173,12 @@ class RecordViewModel @Inject constructor(
     private data class CleanKey(val trim: Trim, val rumble: Boolean, val noise: Int)
     private data class ColourKey(val clean: CleanKey, val effect: VoiceEffect, val eq: EqSettings, val deEss: Boolean)
     private data class ShapeKey(val colour: ColourKey, val space: Space)
+    /** A finished mix and where the voice starts in it (after any music intro). */
+    private class Mix(val out: FloatArray, val introMs: Long)
     @Volatile private var cleanedCache: Pair<CleanKey, FloatArray>? = null
     @Volatile private var colouredCache: Pair<ColourKey, FloatArray>? = null
     @Volatile private var shapedCache: Pair<ShapeKey, FloatArray>? = null
-    private var rendered: Deferred<FloatArray>? = null
+    private var rendered: Deferred<Mix>? = null
     private var renderJob: Job? = null
 
     init {
@@ -257,7 +263,7 @@ class RecordViewModel @Inject constructor(
             }.onSuccess { bed ->
                 customBed = bed
                 _ui.update { it.copy(importing = false, customBedName = name?.substringBeforeLast('.')?.take(40) ?: "My sound") }
-                updateAudio { a -> a.copy(bed = BedSettings(CUSTOM_BED, a.bed?.volume ?: BedSettings.MUSIC)) }
+                updateOwn { a -> a.copy(bed = BedSettings(CUSTOM_BED, a.bed?.volume ?: BedSettings.MUSIC)) }
                 if (resume) startLoop()
             }.onFailure { e ->
                 _ui.update { it.copy(importing = false, error = importMessage(e)) }
@@ -267,7 +273,7 @@ class RecordViewModel @Inject constructor(
     }
 
     fun useCustomBed() {
-        if (customBed != null) updateAudio { a -> a.copy(bed = BedSettings(CUSTOM_BED, a.bed?.volume ?: BedSettings.MUSIC)) }
+        if (customBed != null) updateOwn { a -> a.copy(bed = BedSettings(CUSTOM_BED, a.bed?.volume ?: BedSettings.MUSIC)) }
     }
 
     private fun importMessage(e: Throwable) =
@@ -301,7 +307,7 @@ class RecordViewModel @Inject constructor(
     }
 
     fun setTrim(startMs: Long, endMs: Long) {
-        checkpoint(coalesce = true)
+        checkpoint(gesture = "trim")
         val clip = _ui.value.clipMs
         val start = startMs.coerceIn(0, clip)
         _ui.update { it.copy(trimStartMs = start, trimEndMs = endMs.coerceIn(start, clip)) }
@@ -314,18 +320,18 @@ class RecordViewModel @Inject constructor(
     fun setEffect(effect: VoiceEffect) = updateAudio { it.copy(effect = effect) }
 
     // Clean-up
-    fun setNoise(level: Int) = updateAudio { it.copy(cleanUp = it.cleanUp.copy(noise = level.coerceIn(0, 3))) }
-    fun setRumble(on: Boolean) = updateAudio { it.copy(cleanUp = it.cleanUp.copy(rumble = on)) }
-    fun setDeEss(on: Boolean) = updateAudio { it.copy(cleanUp = it.cleanUp.copy(deEss = on)) }
-    fun setLevel(on: Boolean) = updateAudio { it.copy(cleanUp = it.cleanUp.copy(level = on)) }
+    fun setNoise(level: Int) = updateOwn { it.copy(cleanUp = it.cleanUp.copy(noise = level.coerceIn(0, 3))) }
+    fun setRumble(on: Boolean) = updateOwn { it.copy(cleanUp = it.cleanUp.copy(rumble = on)) }
+    fun setDeEss(on: Boolean) = updateOwn { it.copy(cleanUp = it.cleanUp.copy(deEss = on)) }
+    fun setLevel(on: Boolean) = updateOwn { it.copy(cleanUp = it.cleanUp.copy(level = on)) }
 
     // Filters and space
-    fun setEq(eq: EqSettings) = updateAudio(debounceMs = 300) { it.copy(eq = eq) }
+    fun setEq(eq: EqSettings) = updateAudio(debounceMs = 300, gesture = "eq") { it.copy(eq = eq) }
     fun setSpace(space: Space) = updateAudio { it.copy(space = space) }
 
     // Mixing table
-    fun setVoiceLevel(v: Float) = updateAudio(debounceMs = 250) { it.copy(mix = it.mix.copy(voice = v.coerceIn(0f, MAX_FADER))) }
-    fun setEffectsLevel(v: Float) = updateAudio(debounceMs = 250) { it.copy(mix = it.mix.copy(effects = v.coerceIn(0f, MAX_FADER))) }
+    fun setVoiceLevel(v: Float) = updateAudio(debounceMs = 250, gesture = "voice") { it.copy(mix = it.mix.copy(voice = v.coerceIn(0f, MAX_FADER))) }
+    fun setEffectsLevel(v: Float) = updateAudio(debounceMs = 250, gesture = "effects") { it.copy(mix = it.mix.copy(effects = v.coerceIn(0f, MAX_FADER))) }
     fun toggleMute(c: Channel) = updateAudio { a ->
         a.copy(mix = a.mix.copy(muted = if (c in a.mix.muted) a.mix.muted - c else a.mix.muted + c))
     }
@@ -335,11 +341,12 @@ class RecordViewModel @Inject constructor(
     fun addSound(sound: Sound) {
         checkpoint()
         val s = _ui.value
-        // The loop position is in the finished mix, which may start with a music intro.
+        // The loop position is in the finished mix, which may start with a music intro and end
+        // with an outro or echo tail: a tap there lands at the nearest end of your voice.
         val inMix = livePositionMs() ?: s.previewPositionMs ?: 0L
-        val at = s.trimStartMs + (inMix - introMs()).coerceAtLeast(0)
+        val at = (s.trimStartMs + (inMix - s.introMs)).coerceIn(s.trimStartMs, (s.trimEndMs - 1).coerceAtLeast(s.trimStartMs))
         rawSounds = (rawSounds + SoundPlacement(sound.key, at)).sortedBy { it.atMs }
-        updateAudio { withSounds(it, s.trimStartMs, s.trimEndMs) }
+        updateAudio(saveUndo = false) { withSounds(it, s.trimStartMs, s.trimEndMs) }
     }
 
     fun removeSound(index: Int) {
@@ -348,12 +355,7 @@ class RecordViewModel @Inject constructor(
         val p = s.audio.sounds.getOrNull(index) ?: return
         val i = rawSounds.indexOfFirst { it.soundKey == p.soundKey && it.atMs == p.atMs + s.trimStartMs }
         if (i >= 0) rawSounds = rawSounds.filterIndexed { k, _ -> k != i }
-        updateAudio { withSounds(it, s.trimStartMs, s.trimEndMs) }
-    }
-
-    private fun introMs(): Long {
-        val s = _ui.value
-        return VoiceProcessor.introMs(AudioMath.msToSamples(s.trimmedMs), s.audio)
+        updateAudio(saveUndo = false) { withSounds(it, s.trimStartMs, s.trimEndMs) }
     }
 
     /** The placed sounds that fall inside the kept part, timed from its start. */
@@ -384,14 +386,27 @@ class RecordViewModel @Inject constructor(
     }
 
     fun setPad(index: Int, key: String) {
-        val pads = _ui.value.pads.toMutableList()
-        if (index !in pads.indices || Sound.from(key) == null) return
-        pads[index] = key
-        _ui.update { it.copy(pads = pads) }
-        prefs.edit().putString("pads", pads.joinToString(",")).apply()
+        val s = _ui.value
+        if (index !in s.pads.indices || Sound.from(key) == null) return
+        val old = s.pads[index]
+        val shown = s.pads.toMutableList().also { it[index] = key }
+        _ui.update { it.copy(pads = shown) }
+        val scene = s.scene
+        // Saved for good is only your own soundboard, never a scene's pads in front of it.
+        val saved = if (scene == null) shown else {
+            val mine = savedPads().toMutableList()
+            val j = mine.indexOf(old)
+            if (j < 0 || scene.pads.any { it.key == old }) return // swapped a scene pad: this session only
+            mine.also { it[j] = key }
+        }
+        prefs.edit().putString("pads", saved.joinToString(",")).apply()
     }
 
     val padsWithHeadphones: Boolean get() = padPlayer.headphones
+
+    /** The soundboard: a scene's own pads first (for this session only), then yours. */
+    private fun padsFor(scene: SoundScene?): List<String> =
+        if (scene == null) savedPads() else (scene.pads.map { it.key } + savedPads()).distinct().take(PAD_COUNT)
 
     /** Your soundboard as you set it up (long-press to change), or the default one. */
     private fun savedPads(): List<String> =
@@ -404,11 +419,8 @@ class RecordViewModel @Inject constructor(
 
     /** "Pro sound": full clean-up + levelling + Punch, or a lighter, natural touch. */
     fun toggleMagic() {
-        checkpoint()
-        beforeScene = null // you've made the sound your own
-        updateAudio { a ->
-            if (Magic.isOn(a)) a.copy(punch = 0f, cleanUp = a.cleanUp.copy(noise = 1, deEss = false)) else Magic.apply(a)
-        }
+        val on = !Magic.isOn(_ui.value.audio)
+        updateOwn { a -> if (on) Magic.apply(a) else a.copy(punch = 0f, cleanUp = a.cleanUp.copy(noise = 1, deEss = false)) }
     }
 
     /** A page of the swipe row was chosen. */
@@ -423,35 +435,49 @@ class RecordViewModel @Inject constructor(
         checkpoint()
         // Remember the sound from before the first scene, to put it back if you swipe off.
         val base = beforeScene ?: _ui.value.audio.also { beforeScene = it }
-        // Its pads go first on the soundboard (for this session only).
-        val pads = (scene.pads.map { it.key } + savedPads()).distinct().take(PAD_COUNT)
-        _ui.update { it.copy(scene = scene, look = scene.look, style = scene.style, palette = scene.palette, pads = pads) }
-        updateAudio(debounceMs = 0) { cur -> scene.apply(base.copy(sounds = cur.sounds, mix = cur.mix)) }
+        _ui.update { it.copy(scene = scene, look = scene.look, style = scene.style, palette = scene.palette, pads = padsFor(scene)) }
+        updateAudio(debounceMs = 0, saveUndo = false) { cur -> scene.apply(base.copy(sounds = cur.sounds, mix = cur.mix)) }
     }
 
-    fun setAmbience(sound: Sound?) = updateAudio { a -> beforeScene = null; a.copy(ambience = sound?.let { BedSettings(it.key, a.ambience?.volume ?: BedSettings.AMBIENCE) }) }
+    fun setAmbience(sound: Sound?) = updateOwn { a -> a.copy(ambience = sound?.let { BedSettings(it.key, a.ambience?.volume ?: BedSettings.AMBIENCE) }) }
 
-    fun setAmbienceVolume(volume: Float) = updateAudio(debounceMs = 250) { a ->
+    fun setAmbienceVolume(volume: Float) = updateOwn(debounceMs = 250, gesture = "ambience") { a ->
         a.copy(ambience = a.ambience?.copy(volume = volume.coerceIn(0f, MAX_FADER)))
     }
 
-    fun setDuck(duck: app.voicespace.audio.dsp.DuckSettings) = updateAudio(debounceMs = 200) { beforeScene = null; it.copy(duck = duck) }
+    /** One ducking choice (on/off, speed, intro/outro...). Only that choice is yours to keep off a scene. */
+    fun setDuck(change: (app.voicespace.audio.dsp.DuckSettings) -> app.voicespace.audio.dsp.DuckSettings) =
+        updateOwn(debounceMs = 200) { it.copy(duck = change(it.duck)) }
 
-    fun setPunch(amount: Float) = updateAudio(debounceMs = 250) { beforeScene = null; it.copy(punch = amount.coerceIn(0f, 1f)) }
+    /** The "How much" slider: one drag is one undo step. */
+    fun setDuckDepth(db: Float) = updateOwn(debounceMs = 200, gesture = "duck-depth") { it.copy(duck = it.duck.copy(depthDb = db)) }
 
-    fun setBed(sound: Sound?) = updateAudio { a ->
-        beforeScene = null
-        a.copy(bed = sound?.let { BedSettings(it.key, a.bed?.volume ?: BedSettings.MUSIC) })
-    }
+    fun setPunch(amount: Float) = updateOwn(debounceMs = 250, gesture = "punch") { it.copy(punch = amount.coerceIn(0f, 1f)) }
 
-    fun setBedVolume(volume: Float) = updateAudio(debounceMs = 250) { a ->
+    fun setBed(sound: Sound?) = updateOwn { a -> a.copy(bed = sound?.let { BedSettings(it.key, a.bed?.volume ?: BedSettings.MUSIC) }) }
+
+    fun setBedVolume(volume: Float) = updateOwn(debounceMs = 250, gesture = "music") { a ->
         a.copy(bed = a.bed?.copy(volume = volume.coerceIn(0f, MAX_FADER)))
     }
 
-    private fun updateAudio(debounceMs: Long = 150, change: (AudioSettings) -> AudioSettings) {
-        checkpoint(coalesce = true)
+    /**
+     * Changes the sound and re-renders. [gesture] names a slider being dragged, so the whole drag
+     * is one undo step; [saveUndo] false when the caller already saved one for this action.
+     */
+    private fun updateAudio(debounceMs: Long = 150, gesture: String? = null, saveUndo: Boolean = true, change: (AudioSettings) -> AudioSettings) {
+        if (saveUndo) checkpoint(gesture)
         _ui.update { it.copy(audio = change(it.audio)) }
         render(debounceMs)
+    }
+
+    /**
+     * A change the person made themself (music, ambience, ducking, Punch, clean-up). Unlike
+     * what a scene added, it stays when they swipe off the scene.
+     */
+    private fun updateOwn(debounceMs: Long = 150, gesture: String? = null, change: (AudioSettings) -> AudioSettings) {
+        checkpoint(gesture)
+        beforeScene = beforeScene?.let(change)
+        updateAudio(debounceMs, gesture, saveUndo = false, change)
     }
 
     // ── look
@@ -462,19 +488,20 @@ class RecordViewModel @Inject constructor(
     // ── undo
 
     private fun snapshot() = _ui.value.let {
-        Snapshot(it.audio, rawSounds, it.look, it.scene, it.style, it.palette, it.trimStartMs, it.trimEndMs, beforeScene, it.pads)
+        Snapshot(it.audio, rawSounds, it.look, it.scene, it.style, it.palette, it.trimStartMs, it.trimEndMs, beforeScene)
     }
 
     /**
-     * Saves the current state before a change. [coalesce]: part of a continuous gesture (a slider
-     * or trim drag), so only the state before the gesture is kept.
+     * Saves the current state before a change. [gesture]: the slider or trim handle being dragged;
+     * its changes within a moment of each other are one step, so only the state before the drag is kept.
      */
-    private fun checkpoint(coalesce: Boolean = false) {
+    private fun checkpoint(gesture: String? = null) {
         if (_ui.value.phase != RecordPhase.REVIEW) return
         val now = android.os.SystemClock.elapsedRealtime()
-        val within = now - lastCheckpointAt < 700
+        val sameDrag = gesture != null && gesture == lastGesture && now - lastCheckpointAt < 700
         lastCheckpointAt = now
-        if (coalesce && within) return
+        lastGesture = gesture
+        if (sameDrag) return
         val s = snapshot()
         if (history.lastOrNull() == s) return
         history.addLast(s)
@@ -489,10 +516,11 @@ class RecordViewModel @Inject constructor(
         if (s == null) { _ui.update { it.copy(canUndo = false) }; return }
         rawSounds = s.rawSounds
         beforeScene = s.beforeScene
-        lastCheckpointAt = 0
+        lastCheckpointAt = 0; lastGesture = null
         _ui.update {
+            // The soundboard isn't undone (pad swaps are saved for good), only which scene leads it.
             it.copy(audio = s.audio, look = s.look, scene = s.scene, style = s.style, palette = s.palette,
-                trimStartMs = s.trimStart, trimEndMs = s.trimEnd, pads = s.pads, canUndo = history.isNotEmpty())
+                trimStartMs = s.trimStart, trimEndMs = s.trimEnd, pads = padsFor(s.scene), canUndo = history.isNotEmpty())
         }
         render()
     }
@@ -513,33 +541,19 @@ class RecordViewModel @Inject constructor(
         if (pcm.isEmpty()) return
         val trim = Trim(s.trimStartMs, s.trimEndMs)
         val settings = s.audio
-        synchronized(finished) { finished[trim to settings] }?.let { out ->
-            rendered = kotlinx.coroutines.CompletableDeferred(out)
-            renderJob = viewModelScope.launch { onRendered(out, trim, settings) }
+        synchronized(finished) { finished[trim to settings] }?.let { mix ->
+            rendered = kotlinx.coroutines.CompletableDeferred(mix)
+            renderJob = viewModelScope.launch {
+                safeCall { onRendered(mix, trim, settings) }.onFailure { e -> renderFailed(e, retry) }
+            }
             return
         }
         _ui.update { it.copy(rendering = true, renderProgress = 0f) }
         val deferred = viewModelScope.async(Dispatchers.Default) {
             delay(debounceMs)
-            val raw = VoiceProcessor.toFloat(AudioMath.trim(pcm, trim.start, trim.end))
-            val c = settings.cleanUp
-            val cKey = CleanKey(trim, c.rumble, c.noise)
-            val clean = cleanedCache?.takeIf { it.first == cKey }?.second
-                ?: VoiceProcessor.cleanUp(raw, c).also { cleanedCache = cKey to it }
-            ensureActive()
-            _ui.update { it.copy(renderProgress = 0.4f) }
-            val colKey = ColourKey(cKey, settings.effect, settings.eq, c.deEss)
-            // Long clips: don't keep this middle stage (saves up to 23 MB).
-            val coloured = colouredCache?.takeIf { it.first == colKey }?.second
-                ?: VoiceProcessor.colour(clean, settings).also { colouredCache = if (trim.end - trim.start > 60_000) null else colKey to it }
-            ensureActive()
-            _ui.update { it.copy(renderProgress = 0.6f) }
-            val sKey = ShapeKey(colKey, settings.space)
-            val shaped = shapedCache?.takeIf { it.first == sKey }?.second
-                ?: VoiceProcessor.space(coloured, settings.space).also { shapedCache = sKey to it }
-            ensureActive()
-            _ui.update { it.copy(renderProgress = 0.8f) }
-            VoiceProcessor.finish(shaped, settings, loadSound)
+            val shaped = shape(trim, settings, showProgress = true)
+            ensureActive() // swiped on already: don't build a mix nobody will hear
+            mixOf(shaped, settings)
         }
         rendered = deferred
         renderJob = viewModelScope.launch {
@@ -550,6 +564,31 @@ class RecordViewModel @Inject constructor(
                 .onFailure { e -> renderFailed(e, retry) }
         }
     }
+
+    /**
+     * Stages 1-3 (clean-up, colour, space) of [trim] with exactly [settings], reusing a cached
+     * stage only when its key matches, so a voice made for another look is never used.
+     */
+    private suspend fun shape(trim: Trim, settings: AudioSettings, showProgress: Boolean = false): FloatArray {
+        val c = settings.cleanUp
+        val cKey = CleanKey(trim, c.rumble, c.noise)
+        val clean = cleanedCache?.takeIf { it.first == cKey }?.second
+            ?: VoiceProcessor.cleanUp(VoiceProcessor.toFloat(AudioMath.trim(pcm, trim.start, trim.end)), c).also { cleanedCache = cKey to it }
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        if (showProgress) _ui.update { it.copy(renderProgress = 0.4f) }
+        val colKey = ColourKey(cKey, settings.effect, settings.eq, c.deEss)
+        val sKey = ShapeKey(colKey, settings.space)
+        shapedCache?.takeIf { it.first == sKey }?.second?.let { return it }
+        // Long clips: don't keep this middle stage (saves up to 23 MB).
+        val coloured = colouredCache?.takeIf { it.first == colKey }?.second
+            ?: VoiceProcessor.colour(clean, settings).also { colouredCache = if (trim.end - trim.start > 60_000) null else colKey to it }
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        if (showProgress) _ui.update { it.copy(renderProgress = 0.6f) }
+        return VoiceProcessor.space(coloured, settings.space).also { shapedCache = sKey to it }
+    }
+
+    private fun mixOf(shaped: FloatArray, settings: AudioSettings) =
+        Mix(VoiceProcessor.finish(shaped, settings, loadSound), VoiceProcessor.introMs(shaped.size, settings))
 
     /** Out of memory: free every cache and try once more; otherwise say what to do. */
     private fun renderFailed(e: Throwable, retry: Boolean) {
@@ -573,19 +612,20 @@ class RecordViewModel @Inject constructor(
         System.gc()
     }
 
-    private suspend fun onRendered(out: FloatArray, trim: Trim, settings: AudioSettings) {
-        synchronized(finished) { finished[trim to settings] = out }
+    private suspend fun onRendered(mix: Mix, trim: Trim, settings: AudioSettings) {
+        synchronized(finished) { finished[trim to settings] = mix }
+        val out = mix.out
         val (env, pcmOut) = withContext(Dispatchers.Default) { AudioMath.visualEnvelope(out) to VoiceProcessor.toShort(out) }
         val curve = if (settings.bed == null && settings.ambience == null) emptyList() else withContext(Dispatchers.Default) {
             // From the voice alone (the cleaned recording), never the mix: music isn't speech.
             val voice = cleanedCache?.takeIf { it.first.trim == trim }?.second ?: FloatArray(0)
-            val c = VoiceProcessor.duckCurve(voice, settings)
+            val c = VoiceProcessor.duckCurve(voice, settings, AudioMath.msToSamples(mix.introMs), out.size)
             if (c.isEmpty()) emptyList() else List(DUCK_POINTS) { i ->
                 val from = i * c.size / DUCK_POINTS; val to = maxOf(from + 1, (i + 1) * c.size / DUCK_POINTS).coerceAtMost(c.size)
                 var m = 1f; for (k in from until to) m = minOf(m, c[k]); m
             }
         }
-        _ui.update { it.copy(rendering = false, renderProgress = 1f, envelope = env, duckCurve = curve, mixMs = AudioMath.samplesToMs(out.size)) }
+        _ui.update { it.copy(rendering = false, renderProgress = 1f, envelope = env, duckCurve = curve, mixMs = AudioMath.samplesToMs(out.size), introMs = mix.introMs) }
         loop.setClip(pcmOut)
         if (wantLoop && !loop.isPlaying) startLoop()
         prefetchNeighbours(trim)
@@ -606,7 +646,7 @@ class RecordViewModel @Inject constructor(
         prefetchJob = viewModelScope.launch(Dispatchers.Default + kotlinx.coroutines.CoroutineExceptionHandler { _, _ -> freeMemory() }) {
             for (st in wanted) {
                 if (clean.first.trim != trim || clean.first.noise != st.cleanUp.noise || clean.first.rumble != st.cleanUp.rumble) return@launch
-                val out = VoiceProcessor.finish(VoiceProcessor.space(VoiceProcessor.colour(clean.second, st), st.space), st, loadSound)
+                val out = mixOf(VoiceProcessor.space(VoiceProcessor.colour(clean.second, st), st.space), st)
                 ensureActive()
                 synchronized(finished) { finished[trim to st] = out }
             }
@@ -630,25 +670,26 @@ class RecordViewModel @Inject constructor(
         // Coming off a scene: its music, ambience and polish go; yours come back.
         val restore = beforeScene
         beforeScene = null
-        _ui.update { it.copy(look = look, style = look.style, palette = look.palette, scene = null, pads = if (s.scene != null) savedPads() else it.pads) }
-        updateAudio(debounceMs = 0) { cur ->
+        _ui.update { it.copy(look = look, style = look.style, palette = look.palette, scene = null, pads = if (s.scene != null) padsFor(null) else it.pads) }
+        updateAudio(debounceMs = 0, saveUndo = false) { cur ->
             val base = restore?.let { r -> cur.copy(bed = r.bed, ambience = r.ambience, duck = r.duck, punch = r.punch, cleanUp = r.cleanUp) } ?: cur
             look.apply(base)
         }
     }
 
-    private suspend fun processed(): FloatArray = (rendered ?: error("Nothing recorded")).await()
+    private suspend fun processed(): FloatArray = (rendered ?: error("Nothing recorded")).await().out
 
     /**
      * What gets published: the preview mix, except that Solo is only a listening aid, so with
-     * Solo on the full mix (minus muted channels) is rebuilt from the cached shaped voice.
+     * Solo on the full mix (minus muted channels) is rebuilt. The voice is rebuilt for exactly
+     * these settings: a cached voice from another look must never be posted (behind Anonymous
+     * it could be the undisguised voice).
      */
-    private suspend fun publishable(settings: AudioSettings): FloatArray {
+    private suspend fun publishable(settings: AudioSettings, trim: Trim): FloatArray {
         val preview = processed()
         if (settings.mix.solo == null) return preview
-        val shaped = shapedCache?.second ?: return preview
         return withContext(Dispatchers.Default) {
-            VoiceProcessor.finish(shaped, settings.copy(mix = settings.mix.copy(solo = null)), loadSound)
+            VoiceProcessor.finish(shape(trim, settings), settings.copy(mix = settings.mix.copy(solo = null)), loadSound)
         }
     }
 
@@ -674,6 +715,12 @@ class RecordViewModel @Inject constructor(
             }
         }
     }
+
+    /**
+     * The app went to the background: give back the memory that can be rebuilt (other looks,
+     * middle processing stages), so Android is less likely to close the app while you're away.
+     */
+    fun onBackground() { if (_ui.value.phase == RecordPhase.REVIEW) freeMemory() }
 
     /** Pauses while the app is in the background; [resumeLoop] continues if it was playing. */
     fun pauseLoop() { loop.pause() }
@@ -712,7 +759,7 @@ class RecordViewModel @Inject constructor(
         viewModelScope.launch {
             val file = File(context.cacheDir, "upload-${UUID.randomUUID()}.m4a")
             safeCall {
-                val out = publishable(s.audio)
+                val out = publishable(s.audio, Trim(s.trimStartMs, s.trimEndMs))
                 val part = VoiceProcessor.toShort(out)
                 val (waveform, envelope) = withContext(Dispatchers.Default) {
                     val env = if (s.audio.mix.solo == null) _ui.value.envelope else null

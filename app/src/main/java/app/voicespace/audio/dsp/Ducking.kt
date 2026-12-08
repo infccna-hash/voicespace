@@ -48,7 +48,7 @@ object Ducking {
     /** Gain curve resolution: one value per 10 ms. */
     const val FRAME_MS = 10
     private const val SR = 48_000
-    private const val FRAME = SR * FRAME_MS / 1000
+    const val FRAME = SR * FRAME_MS / 1000
 
     /** True for each 10 ms frame that contains speech. */
     fun speechFrames(voice: FloatArray): BooleanArray {
@@ -83,10 +83,11 @@ object Ducking {
      * Gain (linear, 0..1) per 10 ms frame for [frames] frames of music under [voice].
      * 1 = full music; [DuckSettings.depthDb] under speech.
      */
-    fun curve(voice: FloatArray, s: DuckSettings, frames: Int = voice.size / FRAME): FloatArray {
+    fun curve(voice: FloatArray, s: DuckSettings, frames: Int = voice.size / FRAME, offsetFrames: Int = 0): FloatArray {
         if (!s.on) return FloatArray(frames) { 1f }
         val speech = speechFrames(voice)
-        val target = BooleanArray(frames) { it < speech.size && speech[it] }
+        // [offsetFrames]: the voice starts that far into the music (after a radio intro).
+        val target = BooleanArray(frames) { (it - offsetFrames).let { k -> k in speech.indices && speech[k] } }
         val sp = s.speed
         // Short pauses stay ducked (no pumping between words); long ones let the music swell.
         fillGaps(target, sp.swellMs / FRAME_MS)

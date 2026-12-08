@@ -105,7 +105,9 @@ class DriveViewModel @Inject constructor(
                 else player.syncQueue(DRIVE_QUEUE, ui.posts)
                 // Reached the end, asked for more, and there's nothing new: go round again.
                 val p = player.ui.value
-                if (started && p.queueKey == DRIVE_QUEUE && p.ended && !ui.loadingMore && ui.endReached && endedAt == ui.posts.size) restart()
+                // A failed "load more" there (a moment offline) starts again from the top too.
+                if (started && p.queueKey == DRIVE_QUEUE && p.ended && !ui.loadingMore && (ui.endReached || ui.error != null) &&
+                    endedAt == ui.posts.size) restart()
             }
         }
         viewModelScope.launch {
