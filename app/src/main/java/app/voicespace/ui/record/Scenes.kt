@@ -31,8 +31,6 @@ enum class SoundScene(
     val pads: List<Sound> = emptyList(),
     val style: VisualStyle,
     val palette: VisualPalette = look.palette,
-    /** The look can't be swiped away while the scene is on (Anonymous). */
-    val lockLook: Boolean = false,
     private val compressOff: Boolean = false,
 ) {
     RADIO_HOST("Radio Host", Icons.Rounded.Radio, "Punchy voice, music that ducks and swells", SoundLook.RADIO, 0.7f, Sound.SYNTHWAVE, null,
@@ -42,7 +40,7 @@ enum class SoundScene(
     STORYTELLER("Storyteller", Icons.Rounded.MenuBook, "Cinematic music, rain, a big room", SoundLook.CLEAR, 0.3f, Sound.NEBULA, Sound.RAIN,
         DuckSettings(depthDb = -16f, speed = DuckSpeed.SMOOTH), space = Space.HALL, style = VisualStyle.ORB, palette = VisualPalette.OCEAN),
     CONFESSION("Anonymous Confession", Icons.Rounded.VisibilityOff, "Disguised voice, dark ambient bed", SoundLook.ANONYMOUS, 0.3f, Sound.DEEP_SPACE, null,
-        DuckSettings(depthDb = -14f, speed = DuckSpeed.SMOOTH), style = VisualStyle.PARTICLES, palette = VisualPalette.MONO, lockLook = true),
+        DuckSettings(depthDb = -14f, speed = DuckSpeed.SMOOTH), style = VisualStyle.PARTICLES, palette = VisualPalette.MONO),
     HYPE("Hype", Icons.Rounded.Whatshot, "Loud, proud, airhorn ready", SoundLook.CLEAR, 0.8f, Sound.SYNTHWAVE, null,
         DuckSettings(depthDb = -12f, speed = DuckSpeed.SNAPPY), pads = listOf(Sound.AIRHORN, Sound.IMPACT, Sound.RISER),
         style = VisualStyle.NEON_WAVE, palette = VisualPalette.NEON),

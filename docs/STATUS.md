@@ -4,7 +4,7 @@
 
 All the code is on GitHub (`infccna-hash/voicespace`). The latest phone app is `~/VoiceSpace.apk`.
 
-Automated checks: the app builds, the 82 app tests and 80 database tests pass, and the welcome screen was checked on an emulator. Most screens haven't been tried on a real phone yet.
+Automated checks: the app builds, the 86 app tests and 80 database tests pass, and the welcome screen was checked on an emulator. Most screens haven't been tried on a real phone yet.
 
 ---
 
@@ -29,14 +29,14 @@ Automated checks: the app builds, the 82 app tests and 80 database tests pass, a
 
 ### 4. Posting, TikTok-style
 - Record, or upload a sound file (MP3, M4A, WAV, OGG, FLAC), up to 2 minutes
-- **Swipe left or right through 12 sound looks**, hearing each one straight away on the loop:
-  Clear, Other dimension, Deep space, Warm studio, Concert hall, Radio, Robot, Giant, Tiny,
-  Canyon, On the phone, Anonymous
-- Buttons on the right: Magic, Scenes, Music, Pads, Colours, Trim, Studio
-- **Magic** ✨: one tap for full clean-up, levelling and Punch
-- **Scenes** (8): Radio Host, Late-Night Podcast, Storyteller, Anonymous Confession, Hype, Comedy,
-  Other Dimension, Whisper ASMR. One tap sets voice, music, ambience, pads and visual.
-  Anonymous Confession locks the disguise on.
+- **One swipe row**, heard straight away on the loop: first the 8 **Scenes** (Radio Host,
+  Late-Night Podcast, Storyteller, Anonymous Confession, Hype, Comedy, Other Dimension,
+  Whisper ASMR: voice + music + ambience + pads + visual in one), then the 12 **Voices**
+  (Clear, Other dimension, Deep space, Warm studio, Concert hall, Radio, Robot, Giant, Tiny,
+  Canyon, On the phone, Anonymous). Swiping off a scene takes its music away again.
+- Top: **Pro sound** switch (clean-up, even volume and Punch; on by default) and **Undo**
+- Four buttons on the right: **Music**, **Pads**, **Trim**, **More** (visual colours and the Studio)
+- A "Mixing…" sign while the sound is being reworked
 - **Radio ducking**: the music dips while you talk and comes back up when you pause. With music,
   there's a short music intro before you start and an outro after your last word (music rises,
   then fades out). On by default; "How much", "How fast" (Smooth / Normal / Snappy), intro/outro
@@ -45,7 +45,7 @@ Automated checks: the app builds, the 82 app tests and 80 database tests pass, a
 - **Soundboard**: 12 pads. Tap them while recording (they land where you hit them) or while
   previewing. Long-press a pad to swap its sound.
 - **Ambience** lane: Rain, Café, City, Night crickets, Ocean, Fireplace, Forest wind, Space hum
-- **Studio:**
+- **Studio** (sections open one at a time; music is chosen only under Music):
   - mixing table: voice, music, ambience and effects faders, with Mute and Solo
   - Punch (one-knob compressor)
   - noise reduction, rumble filter, de-esser, volume levelling

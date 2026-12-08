@@ -33,6 +33,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -122,7 +127,7 @@ private val NOISE_LABELS = listOf("Off", "Light", "Medium", "Strong")
 
 /** Full-screen sound studio. Every change re-processes in the background; Preview plays the result. */
 @Composable
-internal fun StudioScreen(ui: RecordUi, vm: RecordViewModel, onClose: () -> Unit) {
+internal fun StudioScreen(ui: RecordUi, vm: RecordViewModel, onClose: () -> Unit, onOpenMusic: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         BackHandler(onBack = onClose)
         val busy = ui.phase == RecordPhase.PUBLISHING
@@ -132,7 +137,8 @@ internal fun StudioScreen(ui: RecordUi, vm: RecordViewModel, onClose: () -> Unit
             // Header
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back to recorder") }
-                Text("Sound studio", fontFamily = Unbounded, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, modifier = Modifier.weight(1f))
+                Text("Studio", fontFamily = Unbounded, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, modifier = Modifier.weight(1f))
+                IconButton(onClick = vm::undo, enabled = ui.canUndo) { Icon(Icons.AutoMirrored.Rounded.Undo, "Undo", tint = if (ui.canUndo) Rift.Starlight else Rift.Muted) }
                 OutlinedButton(onClick = vm::togglePreview, enabled = !busy && !ui.rendering, modifier = Modifier.padding(end = 12.dp)) {
                     Icon(if (previewing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = Rift.Cyan)
                     Text(if (previewing) " Stop" else " Preview", color = Rift.Cyan)
@@ -141,11 +147,16 @@ internal fun StudioScreen(ui: RecordUi, vm: RecordViewModel, onClose: () -> Unit
             if (ui.rendering) LinearProgressIndicator(progress = { ui.renderProgress }, modifier = Modifier.fillMaxWidth(), color = Rift.Cyan)
             else Spacer(Modifier.height(4.dp))
 
+            // Sections open one at a time, so the page stays short.
+            var open by rememberSaveable { mutableStateOf<String?>(null) }
+            @Composable fun Section(title: String, summary: String, content: @Composable ColumnScope.() -> Unit) =
+                Panel(title, summary, expanded = open == title, onToggle = { open = if (open == title) null else title }, content = content)
             Column(
                 Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Timeline(ui, onRemove = vm::removeSound)
+                Text("Add sounds with Pads, and choose music with Music, on the posting screen.", style = MaterialTheme.typography.bodySmall, color = Rift.Muted)
 
                 // ── Mixing table
                 Text("Mixing table", fontFamily = Unbounded, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
@@ -176,14 +187,29 @@ internal fun StudioScreen(ui: RecordUi, vm: RecordViewModel, onClose: () -> Unit
                     )
                 }
 
+                // ── Music & ducking
+                Section("Music & ducking", buildString {
+                    append(a.bed?.let { b -> Sound.from(b.soundKey)?.label ?: ui.customBedName ?: "Your music" } ?: "No music")
+                    a.ambience?.let { s -> append(" · "); append(Sound.from(s.soundKey)?.label ?: "") }
+                    if ((a.bed != null || a.ambience != null) && a.duck.on) append(" · ducking ${a.duck.depthDb.toInt()} dB")
+                }) {
+                    OutlinedButton(onClick = onOpenMusic) { Text(if (a.bed == null && a.ambience == null) "Choose music or ambience" else "Change music or ambience") }
+                    if (a.bed != null || a.ambience != null) DuckingControls(ui, vm)
+                }
+
                 // ── Punch
-                Panel("Punch") {
+                Section("Punch", if (a.punch < 0.01f) "Off" else "${(a.punch * 100).roundToInt()}%") {
                     Text("Evens out loud and quiet words so your voice sits forward, like radio.", style = MaterialTheme.typography.bodySmall, color = Rift.Muted)
                     androidx.compose.material3.Slider(value = a.punch, onValueChange = vm::setPunch)
                 }
 
                 // ── Clean-up
-                Panel("Clean-up") {
+                Section("Clean-up", buildList {
+                    add("Noise ${NOISE_LABELS[a.cleanUp.noise].lowercase()}")
+                    if (a.cleanUp.rumble) add("rumble")
+                    if (a.cleanUp.deEss) add("soft s")
+                    if (a.cleanUp.level) add("even volume")
+                }.joinToString(" · ")) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Noise reduction")
                         Text(NOISE_LABELS[a.cleanUp.noise], color = Rift.Cyan)
@@ -199,7 +225,10 @@ internal fun StudioScreen(ui: RecordUi, vm: RecordViewModel, onClose: () -> Unit
                 }
 
                 // ── Filters
-                Panel("Filters") {
+                Section("Tone & echo", buildList {
+                    add(if (a.eq.isFlat) "Tone flat" else "Tone changed")
+                    add(a.space.label)
+                }.joinToString(" · ")) {
                     EqSlider("Bass", a.eq.bass, !busy) { vm.setEq(a.eq.copy(bass = it)) }
                     EqSlider("Warmth", a.eq.warmth, !busy) { vm.setEq(a.eq.copy(warmth = it)) }
                     EqSlider("Clarity", a.eq.clarity, !busy) { vm.setEq(a.eq.copy(clarity = it)) }
@@ -218,7 +247,7 @@ internal fun StudioScreen(ui: RecordUi, vm: RecordViewModel, onClose: () -> Unit
                 }
 
                 // ── Voice effect
-                Panel("Voice effect") {
+                Section("Voice effect", a.effect.label) {
                     ChipRow(VoiceEffect.entries, selected = a.effect, label = { it.label }, onSelect = vm::setEffect, enabled = !busy)
                     if (a.effect == VoiceEffect.ANONYMOUS) Text(
                         "Anonymous makes your voice harder to recognise, but it can't guarantee nobody will know it's you. " +
@@ -227,52 +256,6 @@ internal fun StudioScreen(ui: RecordUi, vm: RecordViewModel, onClose: () -> Unit
                     )
                 }
 
-                // ── Sound effects
-                Panel("Sound effects") {
-                    Text(
-                        if (previewing) "Tap one to drop it in right now." else "Tap one to add it at the start, or tap while previewing to place it.",
-                        style = MaterialTheme.typography.bodySmall, color = Rift.Muted,
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Sound.effects.forEach { snd ->
-                            AssistChip(onClick = { vm.addSound(snd) }, leadingIcon = { app.voicespace.ui.common.RiftGlyph(snd.icon, null, size = 16.dp) }, label = { Text(snd.label) }, enabled = !busy)
-                        }
-                    }
-                }
-
-                // ── Background
-                Panel("Music & ambience") {
-                    val pickBed = rememberAudioPicker { uri, name -> vm.importBed(uri, name) }
-                    val bedKey = a.bed?.soundKey
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        FilterChip(selected = bedKey == null, onClick = { vm.setBed(null) }, label = { Text("None") }, enabled = !busy)
-                        Sound.beds.forEach { b ->
-                            FilterChip(selected = bedKey == b.key, onClick = { vm.setBed(b) }, leadingIcon = { app.voicespace.ui.common.RiftGlyph(b.icon, null, size = 16.dp) }, label = { Text(b.label) }, enabled = !busy)
-                        }
-                        ui.customBedName?.let { name ->
-                            FilterChip(selected = bedKey == CUSTOM_BED, onClick = vm::useCustomBed, leadingIcon = { app.voicespace.ui.common.RiftGlyph(androidx.compose.material.icons.Icons.Rounded.MusicNote, null, size = 16.dp) }, label = { Text(name) }, enabled = !busy)
-                        }
-                        AssistChip(
-                            onClick = pickBed, enabled = !busy && !ui.importing,
-                            leadingIcon = { app.voicespace.ui.common.RiftGlyph(androidx.compose.material.icons.Icons.Rounded.FolderOpen, null, size = 16.dp) },
-                            label = { Text(if (ui.importing) "Loading…" else "From my phone") },
-                        )
-                    }
-                    Text(
-                        "Music loops under your voice. Set its level with the Music fader above.",
-                        style = MaterialTheme.typography.bodySmall, color = Rift.Muted,
-                    )
-                    Text("Ambience", color = Rift.Haze, modifier = Modifier.padding(top = 10.dp))
-                    val ambKey = a.ambience?.soundKey
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        FilterChip(selected = ambKey == null, onClick = { vm.setAmbience(null) }, label = { Text("None") }, enabled = !busy)
-                        Sound.ambiences.forEach { s ->
-                            FilterChip(selected = ambKey == s.key, onClick = { vm.setAmbience(s) },
-                                leadingIcon = { app.voicespace.ui.common.RiftGlyph(s.icon, null, size = 16.dp) }, label = { Text(s.label) }, enabled = !busy)
-                        }
-                    }
-                    if (a.bed != null || a.ambience != null) DuckingControls(ui, vm)
-                }
                 Spacer(Modifier.height(12.dp))
             }
         }
@@ -449,15 +432,26 @@ private fun VerticalFader(
     }
 }
 
+/** A Studio section: the title and a one-line summary; tap to open it (one at a time). */
 @Composable
-private fun Panel(title: String, content: @Composable ColumnScope.() -> Unit) {
+private fun Panel(title: String, summary: String, expanded: Boolean, onToggle: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Rift.Nebula.copy(alpha = 0.7f))
-            .border(1.dp, Rift.Line, RoundedCornerShape(18.dp)).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .border(1.dp, if (expanded) Rift.Cyan.copy(alpha = 0.4f) else Rift.Line, RoundedCornerShape(18.dp)),
     ) {
-        Text(title, fontFamily = Unbounded, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.padding(bottom = 6.dp))
-        content()
+        Row(
+            Modifier.fillMaxWidth().clickable(onClickLabel = if (expanded) "Close $title" else "Open $title", onClick = onToggle).padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, fontFamily = Unbounded, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                if (!expanded) Text(summary, style = MaterialTheme.typography.bodySmall, color = Rift.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = Rift.Haze)
+        }
+        androidx.compose.animation.AnimatedVisibility(expanded) {
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { content() }
+        }
     }
 }
 

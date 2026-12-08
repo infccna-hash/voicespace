@@ -103,6 +103,8 @@ data class RecordUi(
     val padHit: String? = null,
     /** Length of the finished mix (the voice plus any music intro and outro). */
     val mixMs: Long = 0,
+    /** There's a change to undo. */
+    val canUndo: Boolean = false,
 ) {
     val magic: Boolean get() = Magic.isOn(audio)
     val trimmedMs: Long get() = trimEndMs - trimStartMs
@@ -142,6 +144,18 @@ class RecordViewModel @Inject constructor(
             size > (if (_ui.value.trimmedMs > 30_000) 1 else 6)
     }
     private var prefetchJob: Job? = null
+    /** What the music, ambience and polish were before a Scene changed them (restored when you swipe off it). */
+    private var beforeScene: AudioSettings? = null
+
+    // Undo: snapshots of everything you can change, newest last.
+    private data class Snapshot(
+        val audio: AudioSettings, val rawSounds: List<SoundPlacement>, val look: SoundLook, val scene: SoundScene?,
+        val style: VisualStyle, val palette: VisualPalette, val trimStart: Long, val trimEnd: Long,
+        val beforeScene: AudioSettings?, val pads: List<String>,
+    )
+    private val history = ArrayDeque<Snapshot>()
+    private var lastCheckpointAt = 0L
+
     /** Placed sounds in raw-recording time, so trimming never loses or shifts them. */
     private var rawSounds: List<SoundPlacement> = emptyList()
     /** Pads hit while recording, in raw-recording time. */
@@ -280,11 +294,14 @@ class RecordViewModel @Inject constructor(
         livePads.clear()
         _ui.update { it.copy(audio = withSounds(it.audio, 0, ms)) }
         wantLoop = true
-        _ui.update { it.copy(looping = true, previewPositionMs = 0, audio = SoundLook.CLEAR.apply(it.audio)) }
+        // "Pro sound" (Magic) is on from the start; most people want it.
+        history.clear(); beforeScene = null
+        _ui.update { it.copy(looping = true, previewPositionMs = 0, canUndo = false, audio = Magic.apply(SoundLook.CLEAR.apply(it.audio))) }
         render()
     }
 
     fun setTrim(startMs: Long, endMs: Long) {
+        checkpoint(coalesce = true)
         val clip = _ui.value.clipMs
         val start = startMs.coerceIn(0, clip)
         _ui.update { it.copy(trimStartMs = start, trimEndMs = endMs.coerceIn(start, clip)) }
@@ -316,6 +333,7 @@ class RecordViewModel @Inject constructor(
 
     /** Drops [sound] at the current preview position (or the start), so you can place it while listening. */
     fun addSound(sound: Sound) {
+        checkpoint()
         val s = _ui.value
         // The loop position is in the finished mix, which may start with a music intro.
         val inMix = livePositionMs() ?: s.previewPositionMs ?: 0L
@@ -325,6 +343,7 @@ class RecordViewModel @Inject constructor(
     }
 
     fun removeSound(index: Int) {
+        checkpoint()
         val s = _ui.value
         val p = s.audio.sounds.getOrNull(index) ?: return
         val i = rawSounds.indexOfFirst { it.soundKey == p.soundKey && it.atMs == p.atMs + s.trimStartMs }
@@ -383,27 +402,45 @@ class RecordViewModel @Inject constructor(
 
     // ── magic, scenes, ambience, ducking, punch
 
-    fun toggleMagic() = updateAudio { a -> if (Magic.isOn(a)) a.copy(punch = 0f) else Magic.apply(a) }
-
-    fun applyScene(scene: SoundScene?) {
-        if (scene == null) { _ui.update { it.copy(scene = null) }; return }
-        // Its pads go first on the soundboard (for this session only).
-        val pads = (scene.pads.map { it.key } + _ui.value.pads).distinct().take(PAD_COUNT)
-        _ui.update { it.copy(scene = scene, look = scene.look, style = scene.style, palette = scene.palette, pads = pads) }
-        updateAudio(debounceMs = 0) { scene.apply(it) }
+    /** "Pro sound": full clean-up + levelling + Punch, or a lighter, natural touch. */
+    fun toggleMagic() {
+        checkpoint()
+        beforeScene = null // you've made the sound your own
+        updateAudio { a ->
+            if (Magic.isOn(a)) a.copy(punch = 0f, cleanUp = a.cleanUp.copy(noise = 1, deEss = false)) else Magic.apply(a)
+        }
     }
 
-    fun setAmbience(sound: Sound?) = updateAudio { a -> a.copy(ambience = sound?.let { BedSettings(it.key, a.ambience?.volume ?: BedSettings.AMBIENCE) }) }
+    /** A page of the swipe row was chosen. */
+    fun choose(choice: SoundChoice) = when (choice) {
+        is SoundChoice.Scene -> applyScene(choice.scene)
+        is SoundChoice.Look -> selectLook(choice.look)
+    }
+
+    fun applyScene(scene: SoundScene?) {
+        if (scene == null) { beforeScene = null; _ui.update { it.copy(scene = null) }; return }
+        if (scene == _ui.value.scene) return
+        checkpoint()
+        // Remember the sound from before the first scene, to put it back if you swipe off.
+        val base = beforeScene ?: _ui.value.audio.also { beforeScene = it }
+        // Its pads go first on the soundboard (for this session only).
+        val pads = (scene.pads.map { it.key } + savedPads()).distinct().take(PAD_COUNT)
+        _ui.update { it.copy(scene = scene, look = scene.look, style = scene.style, palette = scene.palette, pads = pads) }
+        updateAudio(debounceMs = 0) { cur -> scene.apply(base.copy(sounds = cur.sounds, mix = cur.mix)) }
+    }
+
+    fun setAmbience(sound: Sound?) = updateAudio { a -> beforeScene = null; a.copy(ambience = sound?.let { BedSettings(it.key, a.ambience?.volume ?: BedSettings.AMBIENCE) }) }
 
     fun setAmbienceVolume(volume: Float) = updateAudio(debounceMs = 250) { a ->
         a.copy(ambience = a.ambience?.copy(volume = volume.coerceIn(0f, MAX_FADER)))
     }
 
-    fun setDuck(duck: app.voicespace.audio.dsp.DuckSettings) = updateAudio(debounceMs = 200) { it.copy(duck = duck) }
+    fun setDuck(duck: app.voicespace.audio.dsp.DuckSettings) = updateAudio(debounceMs = 200) { beforeScene = null; it.copy(duck = duck) }
 
-    fun setPunch(amount: Float) = updateAudio(debounceMs = 250) { it.copy(punch = amount.coerceIn(0f, 1f)) }
+    fun setPunch(amount: Float) = updateAudio(debounceMs = 250) { beforeScene = null; it.copy(punch = amount.coerceIn(0f, 1f)) }
 
     fun setBed(sound: Sound?) = updateAudio { a ->
+        beforeScene = null
         a.copy(bed = sound?.let { BedSettings(it.key, a.bed?.volume ?: BedSettings.MUSIC) })
     }
 
@@ -412,14 +449,53 @@ class RecordViewModel @Inject constructor(
     }
 
     private fun updateAudio(debounceMs: Long = 150, change: (AudioSettings) -> AudioSettings) {
+        checkpoint(coalesce = true)
         _ui.update { it.copy(audio = change(it.audio)) }
         render(debounceMs)
     }
 
     // ── look
 
-    fun setStyle(style: VisualStyle) = _ui.update { it.copy(style = style) }
-    fun setPalette(palette: VisualPalette) = _ui.update { it.copy(palette = palette) }
+    fun setStyle(style: VisualStyle) { checkpoint(); _ui.update { it.copy(style = style) } }
+    fun setPalette(palette: VisualPalette) { checkpoint(); _ui.update { it.copy(palette = palette) } }
+
+    // ── undo
+
+    private fun snapshot() = _ui.value.let {
+        Snapshot(it.audio, rawSounds, it.look, it.scene, it.style, it.palette, it.trimStartMs, it.trimEndMs, beforeScene, it.pads)
+    }
+
+    /**
+     * Saves the current state before a change. [coalesce]: part of a continuous gesture (a slider
+     * or trim drag), so only the state before the gesture is kept.
+     */
+    private fun checkpoint(coalesce: Boolean = false) {
+        if (_ui.value.phase != RecordPhase.REVIEW) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        val within = now - lastCheckpointAt < 700
+        lastCheckpointAt = now
+        if (coalesce && within) return
+        val s = snapshot()
+        if (history.lastOrNull() == s) return
+        history.addLast(s)
+        if (history.size > 50) history.removeFirst()
+        _ui.update { it.copy(canUndo = true) }
+    }
+
+    fun undo() {
+        val now = snapshot()
+        var s = history.removeLastOrNull()
+        while (s != null && s == now) s = history.removeLastOrNull()
+        if (s == null) { _ui.update { it.copy(canUndo = false) }; return }
+        rawSounds = s.rawSounds
+        beforeScene = s.beforeScene
+        lastCheckpointAt = 0
+        _ui.update {
+            it.copy(audio = s.audio, look = s.look, scene = s.scene, style = s.style, palette = s.palette,
+                trimStartMs = s.trimStart, trimEndMs = s.trimEnd, pads = s.pads, canUndo = history.isNotEmpty())
+        }
+        render()
+    }
 
     // ── processing
 
@@ -521,10 +597,10 @@ class RecordViewModel @Inject constructor(
         val s = _ui.value
         if (s.trimmedMs > 30_000 || s.phase != RecordPhase.REVIEW) return
         val clean = cleanedCache ?: return
-        val looks = SoundLook.entries
-        val i = looks.indexOf(s.look)
-        val wanted = listOfNotNull(looks.getOrNull(i + 1), looks.getOrNull(i - 1), looks.getOrNull(i + 2))
-            .map { it.apply(s.audio) }
+        val row = SoundChoice.all
+        val i = SoundChoice.indexOf(s.scene, s.look)
+        val wanted = listOfNotNull(row.getOrNull(i + 1), row.getOrNull(i - 1), row.getOrNull(i + 2))
+            .map { settingsFor(it, s.audio) }
             .filter { st -> synchronized(finished) { finished[trim to st] } == null }
         if (wanted.isEmpty()) return
         prefetchJob = viewModelScope.launch(Dispatchers.Default + kotlinx.coroutines.CoroutineExceptionHandler { _, _ -> freeMemory() }) {
@@ -539,11 +615,26 @@ class RecordViewModel @Inject constructor(
 
     // ── sound looks (swipe)
 
+    /** The settings [choose] would produce for [choice], without choosing it (for prefetching). */
+    private fun settingsFor(choice: SoundChoice, cur: AudioSettings): AudioSettings = when (choice) {
+        is SoundChoice.Scene -> choice.scene.apply((beforeScene ?: cur).copy(sounds = cur.sounds, mix = cur.mix))
+        is SoundChoice.Look -> choice.look.apply(
+            beforeScene?.let { r -> cur.copy(bed = r.bed, ambience = r.ambience, duck = r.duck, punch = r.punch, cleanUp = r.cleanUp) } ?: cur,
+        )
+    }
+
     fun selectLook(look: SoundLook) {
-        if (look == _ui.value.look && _ui.value.phase == RecordPhase.REVIEW && rendered != null) return
-        if (_ui.value.scene?.lockLook == true) return
-        _ui.update { it.copy(look = look, style = look.style, palette = look.palette, scene = null) }
-        updateAudio(debounceMs = 0) { look.apply(it) }
+        val s = _ui.value
+        if (look == s.look && s.scene == null) return
+        checkpoint()
+        // Coming off a scene: its music, ambience and polish go; yours come back.
+        val restore = beforeScene
+        beforeScene = null
+        _ui.update { it.copy(look = look, style = look.style, palette = look.palette, scene = null, pads = if (s.scene != null) savedPads() else it.pads) }
+        updateAudio(debounceMs = 0) { cur ->
+            val base = restore?.let { r -> cur.copy(bed = r.bed, ambience = r.ambience, duck = r.duck, punch = r.punch, cleanUp = r.cleanUp) } ?: cur
+            look.apply(base)
+        }
     }
 
     private suspend fun processed(): FloatArray = (rendered ?: error("Nothing recorded")).await()
@@ -604,7 +695,8 @@ class RecordViewModel @Inject constructor(
         clearCaches()
         pcm = ShortArray(0)
         rawSounds = emptyList()
-        _ui.update { it.copy(phase = RecordPhase.READY, clipMs = 0, waveform = emptyList(), envelope = null, error = null, scene = null, pads = savedPads()) }
+        history.clear(); beforeScene = null
+        _ui.update { it.copy(canUndo = false, phase = RecordPhase.READY, clipMs = 0, waveform = emptyList(), envelope = null, error = null, scene = null, pads = savedPads()) }
     }
 
     // ── publish
@@ -646,6 +738,7 @@ class RecordViewModel @Inject constructor(
             }.onSuccess { post ->
                 pcm = ShortArray(0)
                 clearCaches()
+                history.clear(); beforeScene = null; rawSounds = emptyList()
                 _ui.update {
                     RecordUi(
                         communities = it.communities, communitiesLoaded = true, communityId = it.communityId,
