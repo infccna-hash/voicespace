@@ -51,9 +51,9 @@ class DuckingTest {
     }
 
     @Test fun shortPausesStayDownLongPausesSwell() {
-        val v = voice(9.0) { t -> t in 1.0..2.0 || t in 2.8..3.8 || t in 6.5..7.5 }
+        val v = voice(9.0) { t -> t in 1.0..2.0 || t in 2.4..3.8 || t in 6.5..7.5 }
         val c = Ducking.curve(v, DuckSettings(depthDb = -15f, speed = DuckSpeed.NORMAL))
-        assertTrue("0.8 s pause stays ducked", db(gainAt(c, 2.4)) < -10f)
+        assertTrue("0.4 s pause stays ducked", db(gainAt(c, 2.2)) < -10f)
         assertTrue("2.7 s pause swells back up", gainAt(c, 5.6) > 0.9f)
     }
 
@@ -70,7 +70,7 @@ class DuckingTest {
         // Mute the voice so the output is just the (ducked) music.
         val settings = AudioSettings(
             cleanUp = CleanUpSettings(level = false), bed = BedSettings("m", 0.5f),
-            mix = MixSettings(muted = setOf(Channel.VOICE)),
+            mix = MixSettings(muted = setOf(Channel.VOICE)), duck = DuckSettings(depthDb = -15f, introOutro = false),
         )
         val out = VoiceProcessor.finish(v, settings, { tone })
         fun rms(from: Double, to: Double): Double {
@@ -86,11 +86,36 @@ class DuckingTest {
         val v = voice(4.0) { it in 1.0..3.0 }
         val tone = FloatArray(sr) { (0.5 * sin(2 * Math.PI * 300 * it / sr)).toFloat() }
         fun level(s: AudioSettings): Double {
-            val out = VoiceProcessor.finish(v, s.copy(cleanUp = CleanUpSettings(level = false), mix = MixSettings(muted = setOf(Channel.VOICE))), { tone })
+            val out = VoiceProcessor.finish(v, s.copy(cleanUp = CleanUpSettings(level = false), mix = MixSettings(muted = setOf(Channel.VOICE)), duck = DuckSettings(introOutro = false)), { tone })
             var sum = 0.0; for (i in (2.0 * sr).toInt() until (2.5 * sr).toInt()) sum += out[i] * out[i]
             return sum
         }
         assertTrue(level(AudioSettings(ambience = BedSettings("a", 0.5f))) > level(AudioSettings(bed = BedSettings("m", 0.5f))) * 2)
+    }
+
+    @Test fun radioIntroAndOutro() {
+        // Speech from the very first sample to the very last.
+        val v = voice(3.0) { true }
+        val tone = FloatArray(sr) { (0.5 * sin(2 * Math.PI * 440 * it / sr)).toFloat() }
+        val settings = AudioSettings(cleanUp = CleanUpSettings(level = false), bed = BedSettings("m", 0.5f))
+        val out = VoiceProcessor.finish(v, settings, { tone })
+        val intro = DuckSettings.INTRO_MS * sr / 1000; val outro = DuckSettings.OUTRO_MS * sr / 1000
+        assertEquals("music added before and after", v.size + intro + outro, out.size)
+        assertEquals(DuckSettings.INTRO_MS.toLong(), VoiceProcessor.introMs(v.size, settings))
+        fun rms(from: Double, to: Double): Double {
+            var s = 0.0; val a = (from * sr).toInt(); val b = (to * sr).toInt()
+            for (i in a until b) s += out[i] * out[i]
+            return 20 * log10(sqrt(s / (b - a)) + 1e-9)
+        }
+        // Music alone in the intro is louder than music under the voice would be on its own;
+        // after the last word it comes back up, then fades to silence at the very end.
+        val musicDuckedC = Ducking.curve(FloatArray(intro).let { it + v + FloatArray(outro) }, DuckSettings())
+        assertTrue("full in the intro", musicDuckedC[30] > 0.95f)
+        assertTrue("down under the voice", musicDuckedC[(1.2 + 1.5).times(100).toInt()] < 0.3f)
+        assertTrue("back up after the last word", musicDuckedC[(1.2 + 3.0 + 1.5).times(100).toInt()] > 0.9f)
+        assertTrue("fades out at the end", rms(out.size.toDouble() / sr - 0.05, out.size.toDouble() / sr) < rms(4.6, 4.9) - 15)
+        // Without music there is no padding.
+        assertEquals(v.size, VoiceProcessor.finish(v, AudioSettings(cleanUp = CleanUpSettings(level = false)), { null }).size)
     }
 
     @Test fun punchEvensOutLoudAndQuietParts() {

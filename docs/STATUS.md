@@ -4,7 +4,7 @@
 
 All the code is on GitHub (`infccna-hash/voicespace`). The latest phone app is `~/VoiceSpace.apk`.
 
-Automated checks: the app builds, the 81 app tests and 80 database tests pass, and the welcome screen was checked on an emulator. Most screens haven't been tried on a real phone yet.
+Automated checks: the app builds, the 82 app tests and 80 database tests pass, and the welcome screen was checked on an emulator. Most screens haven't been tried on a real phone yet.
 
 ---
 
@@ -37,9 +37,11 @@ Automated checks: the app builds, the 81 app tests and 80 database tests pass, a
 - **Scenes** (8): Radio Host, Late-Night Podcast, Storyteller, Anonymous Confession, Hype, Comedy,
   Other Dimension, Whisper ASMR. One tap sets voice, music, ambience, pads and visual.
   Anonymous Confession locks the disguise on.
-- **Auto-ducking**: the music dips while you talk and comes back up in the pauses (and swells in
-  long pauses). On by default; "How much" and "How fast" (Smooth / Normal / Snappy); the curve is
-  drawn under your voice. Ambience dips too, more gently.
+- **Radio ducking**: the music dips while you talk and comes back up when you pause. With music,
+  there's a short music intro before you start and an outro after your last word (music rises,
+  then fades out). On by default; "How much", "How fast" (Smooth / Normal / Snappy), intro/outro
+  on or off; the curve is drawn under your voice, in the posting screen and in the Studio.
+  Ambience dips too, more gently.
 - **Soundboard**: 12 pads. Tap them while recording (they land where you hit them) or while
   previewing. Long-press a pad to swap its sound.
 - **Ambience** lane: Rain, Café, City, Night crickets, Ocean, Fireplace, Forest wind, Space hum

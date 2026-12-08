@@ -101,6 +101,8 @@ data class RecordUi(
     val duckCurve: List<Float> = emptyList(),
     /** A pad was just hit (for a flash), with its key. */
     val padHit: String? = null,
+    /** Length of the finished mix (the voice plus any music intro and outro). */
+    val mixMs: Long = 0,
 ) {
     val magic: Boolean get() = Magic.isOn(audio)
     val trimmedMs: Long get() = trimEndMs - trimStartMs
@@ -229,6 +231,8 @@ class RecordViewModel @Inject constructor(
         if (_ui.value.importing) return
         stopPreview()
         freeMemory() // make room: decoding a song needs a lot of memory for a moment
+        // Play again as soon as it's mixed in, so you hear your music straight away.
+        val resume = _ui.value.phase == RecordPhase.REVIEW
         _ui.update { it.copy(importing = true, error = null) }
         viewModelScope.launch {
             safeCall {
@@ -240,13 +244,17 @@ class RecordViewModel @Inject constructor(
             }.onSuccess { bed ->
                 customBed = bed
                 _ui.update { it.copy(importing = false, customBedName = name?.substringBeforeLast('.')?.take(40) ?: "My sound") }
-                updateAudio { a -> a.copy(bed = BedSettings(CUSTOM_BED, a.bed?.volume ?: 0.25f)) }
-            }.onFailure { e -> _ui.update { it.copy(importing = false, error = importMessage(e)) } }
+                updateAudio { a -> a.copy(bed = BedSettings(CUSTOM_BED, a.bed?.volume ?: BedSettings.MUSIC)) }
+                if (resume) startLoop()
+            }.onFailure { e ->
+                _ui.update { it.copy(importing = false, error = importMessage(e)) }
+                if (resume) { startLoop(); render() }
+            }
         }
     }
 
     fun useCustomBed() {
-        if (customBed != null) updateAudio { a -> a.copy(bed = BedSettings(CUSTOM_BED, a.bed?.volume ?: 0.25f)) }
+        if (customBed != null) updateAudio { a -> a.copy(bed = BedSettings(CUSTOM_BED, a.bed?.volume ?: BedSettings.MUSIC)) }
     }
 
     private fun importMessage(e: Throwable) =
@@ -310,7 +318,9 @@ class RecordViewModel @Inject constructor(
     /** Drops [sound] at the current preview position (or the start), so you can place it while listening. */
     fun addSound(sound: Sound) {
         val s = _ui.value
-        val at = s.trimStartMs + (livePositionMs() ?: s.previewPositionMs ?: 0L)
+        // The loop position is in the finished mix, which may start with a music intro.
+        val inMix = livePositionMs() ?: s.previewPositionMs ?: 0L
+        val at = s.trimStartMs + (inMix - introMs()).coerceAtLeast(0)
         rawSounds = (rawSounds + SoundPlacement(sound.key, at)).sortedBy { it.atMs }
         updateAudio { withSounds(it, s.trimStartMs, s.trimEndMs) }
     }
@@ -321,6 +331,11 @@ class RecordViewModel @Inject constructor(
         val i = rawSounds.indexOfFirst { it.soundKey == p.soundKey && it.atMs == p.atMs + s.trimStartMs }
         if (i >= 0) rawSounds = rawSounds.filterIndexed { k, _ -> k != i }
         updateAudio { withSounds(it, s.trimStartMs, s.trimEndMs) }
+    }
+
+    private fun introMs(): Long {
+        val s = _ui.value
+        return VoiceProcessor.introMs(AudioMath.msToSamples(s.trimmedMs), s.audio)
     }
 
     /** The placed sounds that fall inside the kept part, timed from its start. */
@@ -375,7 +390,7 @@ class RecordViewModel @Inject constructor(
         updateAudio(debounceMs = 0) { scene.apply(it) }
     }
 
-    fun setAmbience(sound: Sound?) = updateAudio { a -> a.copy(ambience = sound?.let { BedSettings(it.key, a.ambience?.volume ?: 0.2f) }) }
+    fun setAmbience(sound: Sound?) = updateAudio { a -> a.copy(ambience = sound?.let { BedSettings(it.key, a.ambience?.volume ?: BedSettings.AMBIENCE) }) }
 
     fun setAmbienceVolume(volume: Float) = updateAudio(debounceMs = 250) { a ->
         a.copy(ambience = a.ambience?.copy(volume = volume.coerceIn(0f, MAX_FADER)))
@@ -386,7 +401,7 @@ class RecordViewModel @Inject constructor(
     fun setPunch(amount: Float) = updateAudio(debounceMs = 250) { it.copy(punch = amount.coerceIn(0f, 1f)) }
 
     fun setBed(sound: Sound?) = updateAudio { a ->
-        a.copy(bed = sound?.let { BedSettings(it.key, a.bed?.volume ?: 0.25f) })
+        a.copy(bed = sound?.let { BedSettings(it.key, a.bed?.volume ?: BedSettings.MUSIC) })
     }
 
     fun setBedVolume(volume: Float) = updateAudio(debounceMs = 250) { a ->
@@ -485,13 +500,13 @@ class RecordViewModel @Inject constructor(
         val curve = if (settings.bed == null && settings.ambience == null) emptyList() else withContext(Dispatchers.Default) {
             // From the voice alone (the cleaned recording), never the mix: music isn't speech.
             val voice = cleanedCache?.takeIf { it.first.trim == trim }?.second ?: FloatArray(0)
-            val c = app.voicespace.audio.dsp.Ducking.curve(voice, settings.duck)
+            val c = VoiceProcessor.duckCurve(voice, settings)
             if (c.isEmpty()) emptyList() else List(DUCK_POINTS) { i ->
                 val from = i * c.size / DUCK_POINTS; val to = maxOf(from + 1, (i + 1) * c.size / DUCK_POINTS).coerceAtMost(c.size)
                 var m = 1f; for (k in from until to) m = minOf(m, c[k]); m
             }
         }
-        _ui.update { it.copy(rendering = false, renderProgress = 1f, envelope = env, duckCurve = curve) }
+        _ui.update { it.copy(rendering = false, renderProgress = 1f, envelope = env, duckCurve = curve, mixMs = AudioMath.samplesToMs(out.size)) }
         loop.setClip(pcmOut)
         if (wantLoop && !loop.isPlaying) startLoop()
         prefetchNeighbours(trim)

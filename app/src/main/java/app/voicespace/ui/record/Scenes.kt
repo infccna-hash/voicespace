@@ -58,8 +58,8 @@ enum class SoundScene(
         return looked.copy(
             space = space ?: looked.space,
             punch = punch,
-            bed = music?.let { BedSettings(it.key, base.bed?.volume ?: 0.25f) },
-            ambience = ambience?.let { BedSettings(it.key, base.ambience?.volume ?: 0.2f) },
+            bed = music?.let { BedSettings(it.key, base.bed?.volume ?: BedSettings.MUSIC) },
+            ambience = ambience?.let { BedSettings(it.key, base.ambience?.volume ?: BedSettings.AMBIENCE) },
             duck = duck,
             // Whisper: keep the quiet quiet (no levelling squash), but still clean it.
             cleanUp = if (compressOff) base.cleanUp.copy(level = false) else base.cleanUp,

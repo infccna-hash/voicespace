@@ -4,7 +4,14 @@ package app.voicespace.audio.dsp
 data class SoundPlacement(val soundKey: String, val atMs: Long, val gain: Float = 0.8f)
 
 /** A background bed laid under the whole clip. */
-data class BedSettings(val soundKey: String, val volume: Float = 0.25f)
+data class BedSettings(val soundKey: String, val volume: Float = MUSIC) {
+    companion object {
+        // Library sounds sit at -20 dB RMS. At these levels music is ~7 dB under the voice in
+        // the pauses and ~19 dB under it while you talk (with the default ducking): radio levels.
+        const val MUSIC = 0.7f
+        const val AMBIENCE = 0.45f
+    }
+}
 
 /** The clean-up controls. Noise: 0 off, 1 light, 2 medium, 3 strong. */
 data class CleanUpSettings(
@@ -102,14 +109,37 @@ object VoiceProcessor {
             punched === shaped -> shaped.copyOf()
             else -> punched
         }
+        val m = settings.mix
+        val voiceGain = if (m.audible(Channel.VOICE)) m.voice else 0f
+        // Radio intro/outro: room for the music before the first word and after the last.
+        val (intro, outro) = padding(levelled.size, settings)
+        val voice = if (intro + outro == 0) levelled else FloatArray(intro + levelled.size + outro).also { levelled.copyInto(it, intro) }
         // Ducking follows the voice itself, before its fader, so muting the voice to check
         // the music still shows where it will dip.
         val duck = if (settings.bed != null || settings.ambience != null || settings.duck.effects)
-            Ducking.curve(levelled, settings.duck) else null
-        val m = settings.mix
-        val voiceGain = if (m.audible(Channel.VOICE)) m.voice else 0f
-        for (i in levelled.indices) levelled[i] *= voiceGain
-        return Loudness.limit(mixInto(levelled, settings, loadSound, duck))
+            Ducking.curve(voice, settings.duck) else null
+        for (i in intro until intro + levelled.size) voice[i] *= voiceGain
+        return Loudness.limit(mixInto(voice, settings, loadSound, duck, soundOffset = intro, fadeOutSamples = if (outro > 0) SR * 3 / 2 else SR / 2))
+    }
+
+    /** Samples of music added before and after a voice of [voiceSamples] (0, 0 without music). */
+    fun padding(voiceSamples: Int, settings: AudioSettings): Pair<Int, Int> {
+        val d = settings.duck
+        if (settings.bed == null || !d.on || !d.introOutro) return 0 to 0
+        val room = (MAX_SAMPLES - voiceSamples).coerceAtLeast(0)
+        val intro = minOf(DuckSettings.INTRO_MS * SR / 1000, room / 3)
+        val outro = minOf(DuckSettings.OUTRO_MS * SR / 1000, room - intro)
+        return intro to outro
+    }
+
+    /** Milliseconds of music intro before the voice starts in the finished mix. */
+    fun introMs(voiceSamples: Int, settings: AudioSettings): Long = padding(voiceSamples, settings).first * 1000L / SR
+
+    /** The ducking curve (10 ms steps) for the finished mix, from the voice alone, for display. */
+    fun duckCurve(voice: FloatArray, settings: AudioSettings): FloatArray {
+        val (intro, outro) = padding(voice.size, settings)
+        val padded = if (intro + outro == 0) voice else FloatArray(intro + voice.size + outro).also { voice.copyInto(it, intro) }
+        return Ducking.curve(padded, settings.duck)
     }
 
     /**
@@ -144,7 +174,10 @@ object VoiceProcessor {
      * Adds the lanes onto [out] in place. [duck] is the 10 ms ducking curve from [Ducking.curve];
      * it's read per sample by interpolation, so no full-length gain buffer is needed.
      */
-    private fun mixInto(out: FloatArray, settings: AudioSettings, loadSound: (String) -> FloatArray?, duck: FloatArray?): FloatArray {
+    private fun mixInto(
+        out: FloatArray, settings: AudioSettings, loadSound: (String) -> FloatArray?, duck: FloatArray?,
+        soundOffset: Int = 0, fadeOutSamples: Int = SR / 2,
+    ): FloatArray {
         val m = settings.mix
         val frame = SR * Ducking.FRAME_MS / 1000
         fun duckAt(i: Int): Float {
@@ -159,9 +192,9 @@ object VoiceProcessor {
             if (bed == null || !m.audible(channel)) return
             val loop = loadSound(bed.soundKey)
             if (loop == null || loop.isEmpty()) return
-            val fade = SR / 2
+            val fadeIn = SR / 4
             for (i in out.indices) {
-                val env = minOf(1f, i / fade.toFloat(), (out.size - 1 - i) / fade.toFloat()).coerceAtLeast(0f)
+                val env = minOf(1f, i / fadeIn.toFloat(), (out.size - 1 - i) / fadeOutSamples.toFloat()).coerceAtLeast(0f)
                 // duckShare 1 = the full dip; 0.6 = a gentler dip for ambience.
                 val d = if (duck == null) 1f else duckAt(i).let { g -> if (duckShare == 1f) g else Math.pow(g.toDouble(), duckShare.toDouble()).toFloat() }
                 out[i] += loop[i % loop.size] * bed.volume * env * d
@@ -172,7 +205,7 @@ object VoiceProcessor {
         val fx = if (m.audible(Channel.EFFECTS)) m.effects else 0f
         if (fx > 0f) for (s in settings.sounds) {
             val sound = loadSound(s.soundKey) ?: continue
-            val start = (s.atMs * SR / 1000).toInt().coerceIn(0, out.size)
+            val start = (soundOffset + s.atMs * SR / 1000).toInt().coerceIn(0, out.size)
             for (j in sound.indices) {
                 val i = start + j
                 if (i >= out.size) break

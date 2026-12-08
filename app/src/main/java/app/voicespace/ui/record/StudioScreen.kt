@@ -241,7 +241,7 @@ internal fun StudioScreen(ui: RecordUi, vm: RecordViewModel, onClose: () -> Unit
                 }
 
                 // ── Background
-                Panel("Background") {
+                Panel("Music & ambience") {
                     val pickBed = rememberAudioPicker { uri, name -> vm.importBed(uri, name) }
                     val bedKey = a.bed?.soundKey
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -259,9 +259,19 @@ internal fun StudioScreen(ui: RecordUi, vm: RecordViewModel, onClose: () -> Unit
                         )
                     }
                     Text(
-                        "Your own sound loops under your voice. Set its level with the Background fader above.",
+                        "Music loops under your voice. Set its level with the Music fader above.",
                         style = MaterialTheme.typography.bodySmall, color = Rift.Muted,
                     )
+                    Text("Ambience", color = Rift.Haze, modifier = Modifier.padding(top = 10.dp))
+                    val ambKey = a.ambience?.soundKey
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FilterChip(selected = ambKey == null, onClick = { vm.setAmbience(null) }, label = { Text("None") }, enabled = !busy)
+                        Sound.ambiences.forEach { s ->
+                            FilterChip(selected = ambKey == s.key, onClick = { vm.setAmbience(s) },
+                                leadingIcon = { app.voicespace.ui.common.RiftGlyph(s.icon, null, size = 16.dp) }, label = { Text(s.label) }, enabled = !busy)
+                        }
+                    }
+                    if (a.bed != null || a.ambience != null) DuckingControls(ui, vm)
                 }
                 Spacer(Modifier.height(12.dp))
             }
@@ -283,6 +293,7 @@ private fun Timeline(ui: RecordUi, onRemove: (Int) -> Unit) {
         }
     }
     val playhead = ui.previewPositionMs?.let { it.toFloat() / totalMs }
+    val introMs = app.voicespace.audio.dsp.VoiceProcessor.introMs(app.voicespace.audio.AudioMath.msToSamples(ui.trimmedMs), ui.audio)
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Rift.Nebula.copy(alpha = 0.7f))
             .border(1.dp, Rift.Line, RoundedCornerShape(18.dp)).padding(14.dp),
@@ -297,12 +308,22 @@ private fun Timeline(ui: RecordUi, onRemove: (Int) -> Unit) {
                     Offset(i * w + w * 0.15f, (size.height - h) / 2), Size(w * 0.7f, h), CornerRadius(w * 0.35f),
                 )
             }
+            // The music level (ducking): pink line, top = full music.
+            if (ui.duckCurve.isNotEmpty() && ui.audio.duck.on) {
+                val c = ui.duckCurve
+                val path = androidx.compose.ui.graphics.Path()
+                c.forEachIndexed { i, g ->
+                    val x = size.width * i / (c.size - 1).coerceAtLeast(1); val y = size.height * (1 - g) * 0.9f + 2f
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                drawPath(path, Rift.Magenta, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()))
+            }
             playhead?.let { drawLine(Rift.Starlight, Offset(size.width * it, 0f), Offset(size.width * it, size.height), 2f) }
         }
         if (ui.audio.sounds.isNotEmpty()) BoxWithConstraints(Modifier.fillMaxWidth().height(34.dp).padding(top = 6.dp)) {
             ui.audio.sounds.forEachIndexed { i, placed ->
                 val snd = Sound.from(placed.soundKey) ?: return@forEachIndexed
-                val x = maxWidth * (placed.atMs.toFloat() / totalMs).coerceIn(0f, 0.8f)
+                val x = maxWidth * ((placed.atMs + introMs).toFloat() / totalMs).coerceIn(0f, 0.8f)
                 Row(
                     Modifier.offset(x = x).clip(RoundedCornerShape(50)).background(Rift.Magenta.copy(alpha = 0.2f))
                         .border(1.dp, Rift.Magenta.copy(alpha = 0.55f), RoundedCornerShape(50))

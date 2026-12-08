@@ -310,7 +310,7 @@ private fun LooksScreen(ui: RecordUi, vm: RecordViewModel, onNext: () -> Unit, o
                     },
                     progress = {
                         val pos = vm.livePositionMs() ?: 0
-                        pos.toFloat() / vm.ui.value.trimmedMs.coerceAtLeast(1)
+                        pos.toFloat() / vm.ui.value.let { if (it.mixMs > 0) it.mixMs else it.trimmedMs }.coerceAtLeast(1)
                     },
                     waveform = ui.waveform, modifier = Modifier.fillMaxSize(),
                 )
@@ -370,7 +370,7 @@ private fun LooksScreen(ui: RecordUi, vm: RecordViewModel, onNext: () -> Unit, o
                 color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp,
                 modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp))
             LinearProgressIndicator(
-                progress = { ((ui.previewPositionMs ?: 0).toFloat() / ui.trimmedMs.coerceAtLeast(1)).coerceIn(0f, 1f) },
+                progress = { ((ui.previewPositionMs ?: 0).toFloat() / (if (ui.mixMs > 0) ui.mixMs else ui.trimmedMs).coerceAtLeast(1)).coerceIn(0f, 1f) },
                 modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
                 color = Rift.Cyan, trackColor = Color.White.copy(alpha = 0.2f), drawStopIndicator = {},
             )
@@ -508,12 +508,12 @@ private fun LabeledSlider(label: String, value: Float, range: ClosedFloatingPoin
 
 /** On/off, how much, how fast, and the curve itself, drawn under the voice. */
 @Composable
-private fun DuckingControls(ui: RecordUi, vm: RecordViewModel) {
+internal fun DuckingControls(ui: RecordUi, vm: RecordViewModel) {
     val d = ui.audio.duck
     Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text("Ducking", color = Rift.Starlight, fontWeight = FontWeight.SemiBold)
-            Text("Music steps aside when you talk", color = Rift.Muted, fontSize = 12.sp)
+            Text("Radio ducking", color = Rift.Starlight, fontWeight = FontWeight.SemiBold)
+            Text("You talk: music goes down. You stop: it comes back up.", color = Rift.Muted, fontSize = 12.sp)
         }
         androidx.compose.material3.Switch(checked = d.on, onCheckedChange = { vm.setDuck(d.copy(on = it)) })
     }
@@ -545,6 +545,10 @@ private fun DuckingControls(ui: RecordUi, vm: RecordViewModel) {
         app.voicespace.audio.dsp.DuckSpeed.entries.forEach { sp ->
             FilterChip(selected = d.speed == sp, onClick = { vm.setDuck(d.copy(speed = sp)) }, label = { Text(sp.label) })
         }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.Checkbox(checked = d.introOutro, onCheckedChange = { vm.setDuck(d.copy(introOutro = it)) })
+        Text("Music intro and outro (plays before you start and after you finish)", color = Rift.Haze, fontSize = 13.sp)
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         androidx.compose.material3.Checkbox(checked = d.effects, onCheckedChange = { vm.setDuck(d.copy(effects = it)) })

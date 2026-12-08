@@ -8,9 +8,10 @@ import kotlin.math.sqrt
 
 /** How quickly the music moves out of the way and back. */
 enum class DuckSpeed(val label: String, internal val downMs: Int, internal val holdMs: Int, internal val upMs: Int, internal val swellMs: Int) {
-    SMOOTH("Smooth", 250, 450, 900, 1800),
-    NORMAL("Normal", 150, 300, 700, 1500),
-    SNAPPY("Snappy", 80, 180, 400, 900),
+    // Pauses longer than swellMs bring the music back up, like a radio host between sentences.
+    SMOOTH("Smooth", 250, 400, 900, 1200),
+    NORMAL("Normal", 150, 250, 500, 700),
+    SNAPPY("Snappy", 80, 150, 300, 400),
 }
 
 /**
@@ -20,14 +21,21 @@ enum class DuckSpeed(val label: String, internal val downMs: Int, internal val h
  */
 data class DuckSettings(
     val on: Boolean = true,
-    val depthDb: Float = -15f,
+    val depthDb: Float = -12f,
     val speed: DuckSpeed = DuckSpeed.NORMAL,
     /** Also duck placed sound effects (off by default: effects are meant to be heard). */
     val effects: Boolean = false,
+    /**
+     * Radio intro and outro: the music plays on its own for a moment before you start, and after
+     * your last word it comes back up, then fades out.
+     */
+    val introOutro: Boolean = true,
 ) {
     companion object {
         const val MIN_DB = -24f
         const val MAX_DB = -6f
+        const val INTRO_MS = 1200
+        const val OUTRO_MS = 3000
     }
 }
 

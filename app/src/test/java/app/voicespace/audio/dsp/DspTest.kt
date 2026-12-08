@@ -180,7 +180,10 @@ class DspTest {
         )
         var lastProgress = 0f
         val out = VoiceProcessor.process(voice, settings, { key -> if (key == "ding") ding else bed }) { lastProgress = it }
-        assertEquals(voice.size, out.size)
+        // With music, a radio intro and outro are added around the voice.
+        val (intro, outro) = VoiceProcessor.padding(voice.size, settings)
+        assertTrue(intro > 0 && outro > 0)
+        assertEquals(voice.size + intro + outro, out.size)
         assertTrue(Loudness.peak(out) <= Loudness.CEILING + 1e-6f)
         assertEquals(1f, lastProgress)
     }
@@ -251,7 +254,8 @@ class DspTest {
     @Test fun `mute and solo shape the mix`() {
         val voice = sine(300.0, 1.0, 0.3)
         val bed = sine(100.0, 1.0, 0.5)
-        val base = AudioSettings(cleanUp = CleanUpSettings(noise = 0, rumble = false, deEss = false, level = false), bed = BedSettings("bed", 0.5f))
+        val base = AudioSettings(cleanUp = CleanUpSettings(noise = 0, rumble = false, deEss = false, level = false), bed = BedSettings("bed", 0.5f),
+            duck = DuckSettings(introOutro = false))
         val load = { _: String -> bed }
         val mutedVoice = VoiceProcessor.finish(voice, base.copy(mix = MixSettings(muted = setOf(Channel.VOICE))), load)
         assertTrue(pitch(mutedVoice, sr / 2, sr / 2 + 4800) < 150) // only the 100 Hz bed is left
