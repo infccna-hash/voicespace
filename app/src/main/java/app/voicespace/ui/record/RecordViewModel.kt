@@ -107,6 +107,12 @@ data class RecordUi(
     val introMs: Long = 0,
     /** There's a change to undo. */
     val canUndo: Boolean = false,
+    /** A friendly one-off note (e.g. your unfinished post was brought back). */
+    val notice: String? = null,
+    /** Pads tapped in the recording so far (they're added where you tapped them). */
+    val livePadCount: Int = 0,
+    /** Headphones are connected, so pads can be heard while you record. */
+    val headphones: Boolean = false,
 ) {
     val magic: Boolean get() = Magic.isOn(audio)
     val trimmedMs: Long get() = trimEndMs - trimStartMs
@@ -128,7 +134,10 @@ class RecordViewModel @Inject constructor(
     private val _ui = MutableStateFlow(RecordUi())
     val ui = _ui.asStateFlow()
 
-    /** The raw recording. Lives only in memory, never on disk, and is dropped after publishing. */
+    /**
+     * The raw recording. In memory while you edit, plus a private copy on the phone ([drafts]) so
+     * it survives Android closing the app in the background; both go when you post or discard.
+     */
     private var pcm: ShortArray = ShortArray(0)
     private var recordJob: Job? = null
     /** The person's own background sound (48 kHz mono, loudness-matched to the library). */
@@ -166,6 +175,10 @@ class RecordViewModel @Inject constructor(
     private val livePads = mutableListOf<SoundPlacement>()
     private val padPlayer = app.voicespace.audio.PadPlayer(context)
     private val prefs = context.getSharedPreferences("studio", Context.MODE_PRIVATE)
+    private val drafts = DraftStore(context)
+    /** A sound file for the post is being read (not a background song). */
+    private var importingClip = false
+    private val draftIo = DraftStore.io
 
     // Processing caches, keyed by what they depend on, so changing one setting only redoes
     // the stages after it. Clean-up is the slow stage and rarely changes.
@@ -184,6 +197,7 @@ class RecordViewModel @Inject constructor(
     init {
         _ui.update { it.copy(pads = savedPads()) }
         loadCommunities()
+        viewModelScope.launch { restoreDraft() }
         viewModelScope.launch {
             recorder.live.collect { live -> _ui.update { it.copy(elapsedMs = live.elapsedMs, level = live.level) } }
         }
@@ -211,8 +225,8 @@ class RecordViewModel @Inject constructor(
     fun startRecording() {
         if (_ui.value.phase == RecordPhase.RECORDING) return
         stopPreview()
-        _ui.update { it.copy(phase = RecordPhase.RECORDING, error = null, elapsedMs = 0, level = 0f) }
         livePads.clear()
+        _ui.update { it.copy(phase = RecordPhase.RECORDING, error = null, elapsedMs = 0, level = 0f, livePadCount = 0, headphones = padPlayer.headphones) }
         recordJob = viewModelScope.launch {
             safeCall { recorder.record(PostRepository.MAX_DURATION_MS) }
                 .onSuccess { samples -> onRecorded(samples) }
@@ -232,6 +246,7 @@ class RecordViewModel @Inject constructor(
     fun importClip(uri: Uri) {
         if (_ui.value.importing || _ui.value.phase == RecordPhase.RECORDING) return
         stopPreview()
+        importingClip = true
         _ui.update { it.copy(importing = true, error = null) }
         viewModelScope.launch {
             safeCall {
@@ -242,6 +257,7 @@ class RecordViewModel @Inject constructor(
                 _ui.update { it.copy(importing = false) }
                 onRecorded(samples, imported = true)
             }.onFailure { e -> _ui.update { it.copy(importing = false, error = importMessage(e)) } }
+            importingClip = false
         }
     }
 
@@ -265,6 +281,8 @@ class RecordViewModel @Inject constructor(
                 _ui.update { it.copy(importing = false, customBedName = name?.substringBeforeLast('.')?.take(40) ?: "My sound") }
                 updateOwn { a -> a.copy(bed = BedSettings(CUSTOM_BED, a.bed?.volume ?: BedSettings.MUSIC)) }
                 if (resume) startLoop()
+                viewModelScope.launch(draftIo) { safeCall { drafts.saveMusic(bed) } }
+                saveDraft()
             }.onFailure { e ->
                 _ui.update { it.copy(importing = false, error = importMessage(e)) }
                 if (resume) { startLoop(); render() }
@@ -304,7 +322,75 @@ class RecordViewModel @Inject constructor(
         history.clear(); beforeScene = null
         _ui.update { it.copy(looping = true, previewPositionMs = 0, canUndo = false, audio = Magic.apply(SoundLook.CLEAR.apply(it.audio))) }
         render()
+        val bed = customBed
+        // No owner (signed out meanwhile): nothing is written.
+        val state = draftState() ?: return
+        viewModelScope.launch(draftIo) { safeCall { drafts.start(samples, bed); drafts.saveState(state) } }
     }
+
+    // ── the draft on the phone
+
+    private fun draftState(): DraftStore.State? {
+        val s = _ui.value
+        if (s.phase != RecordPhase.REVIEW && s.phase != RecordPhase.PUBLISHING) return null
+        return DraftStore.State(
+            userId = auth.currentUserId ?: return null, imported = s.imported,
+            trimStartMs = s.trimStartMs, trimEndMs = s.trimEndMs, title = s.title, communityId = s.communityId,
+            look = s.look, scene = s.scene, style = s.style, palette = s.palette,
+            audio = s.audio, beforeScene = beforeScene, rawSounds = rawSounds, customBedName = s.customBedName,
+            savedAt = System.currentTimeMillis(),
+        )
+    }
+
+    private fun saveDraft() {
+        val state = draftState() ?: return
+        viewModelScope.launch(draftIo) { safeCall { drafts.saveState(state) } }
+    }
+
+    private fun deleteDraft() { viewModelScope.launch(draftIo) { safeCall { drafts.clear() } } }
+
+    /** Android closed the app while you were editing: put your post back as you left it. */
+    private suspend fun restoreDraft() {
+        val uid = auth.currentUserId ?: return
+        val d = withContext(draftIo) { safeCall { drafts.load(uid) }.getOrNull() } ?: return
+        val st = d.state
+        val ms = AudioMath.samplesToMs(d.voice.size)
+        if (ms < PostRepository.MIN_DURATION_MS) { deleteDraft(); return }
+        val bars = withContext(Dispatchers.Default) { AudioMath.waveform(d.voice, 120) }
+        // A new recording or upload got there first (or is being read): that one wins, and replaces this draft.
+        if (_ui.value.phase != RecordPhase.READY || pcm.isNotEmpty() || importingClip) return
+        pcm = d.voice
+        // A song picked just as the app came back (the picker was open when Android closed it)
+        // arrives before the draft does: keep it, and use it.
+        val pickedMeanwhile = d.music == null && customBed != null && _ui.value.audio.bed?.soundKey == CUSTOM_BED
+        if (d.music != null) customBed = d.music
+        clearCaches()
+        rawSounds = st.rawSounds
+        // Your own music is only there if its sound was kept too.
+        fun usable(a: AudioSettings) = when {
+            pickedMeanwhile -> a.copy(bed = _ui.value.audio.bed)
+            a.bed?.soundKey == CUSTOM_BED && customBed == null -> a.copy(bed = null)
+            else -> a
+        }
+        beforeScene = st.beforeScene?.let(::usable)
+        history.clear()
+        _ui.update {
+            val start = st.trimStartMs.coerceIn(0, ms)
+            it.copy(
+                phase = RecordPhase.REVIEW, clipMs = ms, waveform = bars, trimStartMs = start, trimEndMs = st.trimEndMs.coerceIn(start, ms),
+                imported = st.imported, title = st.title,
+                communityId = st.communityId?.takeIf { id -> !it.communitiesLoaded || it.communities.any { c -> c.id == id } } ?: it.communityId,
+                look = st.look, scene = st.scene, style = st.style, palette = st.palette, audio = usable(st.audio),
+                customBedName = if (d.music != null) st.customBedName else it.customBedName.takeIf { customBed != null },
+                pads = padsFor(st.scene),
+                canUndo = false, looping = false, previewPositionMs = 0, error = null,
+                notice = "Your unfinished post is back, just as you left it.",
+            )
+        }
+        render()
+    }
+
+    fun clearNotice() = _ui.update { it.copy(notice = null) }
 
     fun setTrim(startMs: Long, endMs: Long) {
         checkpoint(gesture = "trim")
@@ -372,8 +458,10 @@ class RecordViewModel @Inject constructor(
         when (s.phase) {
             RecordPhase.RECORDING -> {
                 livePads += SoundPlacement(key, s.elapsedMs)
-                // Out loud it would leak into the mic; you hear it in the preview instead.
-                if (padPlayer.headphones) sounds.load(key)?.let { padPlayer.play(it) }
+                // Out loud it would leak into the mic and be heard twice; you hear it in the preview instead.
+                val headphones = padPlayer.headphones
+                if (headphones) sounds.load(key)?.let { padPlayer.play(it) }
+                _ui.update { it.copy(livePadCount = livePads.size, headphones = headphones) }
             }
             RecordPhase.REVIEW -> {
                 addSound(sound)
@@ -401,8 +489,6 @@ class RecordViewModel @Inject constructor(
         }
         prefs.edit().putString("pads", saved.joinToString(",")).apply()
     }
-
-    val padsWithHeadphones: Boolean get() = padPlayer.headphones
 
     /** The soundboard: a scene's own pads first (for this session only), then yours. */
     private fun padsFor(scene: SoundScene?): List<String> =
@@ -720,7 +806,11 @@ class RecordViewModel @Inject constructor(
      * The app went to the background: give back the memory that can be rebuilt (other looks,
      * middle processing stages), so Android is less likely to close the app while you're away.
      */
-    fun onBackground() { if (_ui.value.phase == RecordPhase.REVIEW) freeMemory() }
+    fun onBackground() {
+        if (_ui.value.phase != RecordPhase.REVIEW) return
+        saveDraft()
+        freeMemory()
+    }
 
     /** Pauses while the app is in the background; [resumeLoop] continues if it was playing. */
     fun pauseLoop() { loop.pause() }
@@ -743,7 +833,8 @@ class RecordViewModel @Inject constructor(
         pcm = ShortArray(0)
         rawSounds = emptyList()
         history.clear(); beforeScene = null
-        _ui.update { it.copy(canUndo = false, phase = RecordPhase.READY, clipMs = 0, waveform = emptyList(), envelope = null, error = null, scene = null, pads = savedPads()) }
+        deleteDraft()
+        _ui.update { it.copy(canUndo = false, notice = null, phase = RecordPhase.READY, clipMs = 0, waveform = emptyList(), envelope = null, error = null, scene = null, pads = savedPads()) }
     }
 
     // ── publish
@@ -752,6 +843,7 @@ class RecordViewModel @Inject constructor(
         val s = _ui.value
         if (!s.canPublish) return
         val communityId = s.communityId ?: return
+        saveDraft() // your latest title and choices, in case the app is closed mid-upload
         stopPreview()
         // Keep only the finished mix; the rest can be rebuilt if publishing fails.
         prefetchJob?.cancel(); colouredCache = null
@@ -781,9 +873,13 @@ class RecordViewModel @Inject constructor(
                     visualStyle = s.style.key,
                     visualPalette = s.palette.key,
                     soundFeatures = fingerprint,
-                )
+                ).also {
+                    // Posted: the raw recording goes from the phone right away, before anything else.
+                    withContext(draftIo) { drafts.clear() }
+                }
             }.onSuccess { post ->
                 pcm = ShortArray(0)
+                deleteDraft()
                 clearCaches()
                 history.clear(); beforeScene = null; rawSounds = emptyList()
                 _ui.update {

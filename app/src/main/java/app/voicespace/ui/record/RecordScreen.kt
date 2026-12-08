@@ -41,6 +41,8 @@ import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.HeadsetOff
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Theaters
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -132,8 +134,9 @@ fun RecordScreen(
     var details by rememberSaveable { mutableStateOf(false) }
     if (ui.phase == RecordPhase.READY) details = false
 
-    // Editing is full screen: the bottom bar steps aside.
-    val editing = ui.phase == RecordPhase.REVIEW || ui.phase == RecordPhase.PUBLISHING
+    // Recording and editing are full screen: the bottom bar steps aside (so a recording can't be
+    // left running in another tab).
+    val editing = ui.phase == RecordPhase.RECORDING || ui.phase == RecordPhase.REVIEW || ui.phase == RecordPhase.PUBLISHING
     DisposableEffect(editing) {
         Chrome.hideBottomBar.value = editing
         if (editing) vm.player.enterImmersive() // and the mini player
@@ -150,6 +153,8 @@ fun RecordScreen(
     }
 
     var confirmDiscard by remember { mutableStateOf(false) }
+    // While posting, back does nothing: leaving would cancel the upload halfway.
+    BackHandler(enabled = ui.phase == RecordPhase.PUBLISHING) {}
     BackHandler(enabled = ui.phase == RecordPhase.REVIEW || ui.phase == RecordPhase.RECORDING) {
         if (details) details = false else confirmDiscard = true
     }
@@ -209,11 +214,7 @@ private fun CaptureScreen(ui: RecordUi, vm: RecordViewModel) {
             Spacer(Modifier.weight(1f))
             if (showPads) {
                 PadGrid(ui, vm, big = true)
-                Text(
-                    if (vm.padsWithHeadphones) "Tap pads while you record: they land right where you hit them."
-                    else "Tap pads while you record: they land right where you hit them. Plug in headphones to hear them live.",
-                    color = Rift.Muted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp),
-                )
+                PadHint(ui, recording)
             }
             Text(
                 Formatters.duration(ui.elapsedMs), fontSize = 44.sp, fontWeight = FontWeight.Light, color = Rift.Starlight,
@@ -303,7 +304,8 @@ private fun LooksScreen(ui: RecordUi, vm: RecordViewModel, onNext: () -> Unit, o
                     waveform = ui.waveform, modifier = Modifier.fillMaxSize(),
                 )
                 Column(
-                    Modifier.align(Alignment.TopCenter).padding(top = 92.dp, start = 24.dp, end = 72.dp),
+                    // The same room on both sides (the tool buttons are on the right), so it's truly centred.
+                    Modifier.align(Alignment.TopCenter).padding(top = 92.dp, start = 72.dp, end = 72.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
@@ -372,6 +374,10 @@ private fun LooksScreen(ui: RecordUi, vm: RecordViewModel, onNext: () -> Unit, o
                 color = Rift.Cyan, trackColor = Color.White.copy(alpha = 0.2f), drawStopIndicator = {},
             )
             ui.error?.let { Text(it, color = Color(0xFFFFB4AB), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp)) }
+            ui.notice?.let {
+                LaunchedEffect(it) { kotlinx.coroutines.delay(5_000); vm.clearNotice() }
+                Text(it, color = Rift.Cyan, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+            }
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = vm::discard) {
                     Icon(Icons.Rounded.Refresh, null, tint = Color.White); Text("  Retake", color = Color.White)
@@ -603,6 +609,7 @@ internal fun DuckingControls(ui: RecordUi, vm: RecordViewModel, simple: Boolean 
 @Composable
 internal fun PadGrid(ui: RecordUi, vm: RecordViewModel, big: Boolean) {
     var editing by remember { mutableStateOf<Int?>(null) }
+    val view = androidx.compose.ui.platform.LocalView.current // a small tick on every tap, so you feel it land
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ui.pads.chunked(4).forEachIndexed { r, row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -614,7 +621,14 @@ internal fun PadGrid(ui: RecordUi, vm: RecordViewModel, big: Boolean) {
                         Modifier.weight(1f).height(if (big) 64.dp else 72.dp).clip(RoundedCornerShape(14.dp))
                             .background(if (hit) Brush.radialGradient(listOf(Rift.Cyan, Rift.Violet)) else Brush.linearGradient(listOf(Rift.Nebula, Rift.NebulaHigh)))
                             .border(1.dp, if (hit) Rift.Cyan else Rift.Starlight.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
-                            .combinedClickable(onClick = { vm.firePad(key) }, onLongClick = { editing = index })
+                            .combinedClickable(
+                                onClick = {
+                                    // Not while recording out loud: the mic would hear the buzz.
+                                    if (ui.phase != RecordPhase.RECORDING || ui.headphones) view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                                    vm.firePad(key)
+                                },
+                                onLongClick = { editing = index },
+                            )
                             .semantics { contentDescription = "${snd?.label ?: key} pad"; role = Role.Button },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
@@ -640,6 +654,34 @@ internal fun PadGrid(ui: RecordUi, vm: RecordViewModel, big: Boolean) {
             },
             confirmButton = { TextButton(onClick = { editing = null }) { Text("Done") } },
         )
+    }
+}
+
+/** Under the pads on the recording screen: what happens to a tap, and whether you'll hear it now. */
+@Composable
+private fun PadHint(ui: RecordUi, recording: Boolean) {
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (recording && ui.livePadCount > 0) {
+            Text(
+                if (ui.livePadCount == 1) "1 pad added" else "${ui.livePadCount} pads added",
+                color = Rift.Cyan, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+            )
+        }
+        val silent = recording && !ui.headphones
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+            Icon(
+                if (silent) Icons.Rounded.HeadsetOff else Icons.Rounded.Headphones, null,
+                tint = if (silent) Rift.Starlight else Rift.Muted, modifier = Modifier.size(16.dp),
+            )
+            Text(
+                when {
+                    silent -> "  Silent while you record, so the mic doesn't catch them. They're added where you tap; you'll hear them when you play it back."
+                    recording -> "  You hear pads in your headphones. They're added where you tap."
+                    else -> "  Tap pads while you record: they're added where you tap. Use headphones to hear them as you go."
+                },
+                color = if (silent) Rift.Starlight else Rift.Muted, fontSize = 12.sp, textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 

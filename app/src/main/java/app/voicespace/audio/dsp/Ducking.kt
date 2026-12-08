@@ -19,6 +19,7 @@ enum class DuckSpeed(val label: String, internal val downMs: Int, internal val h
  * back up in the pauses. On by default whenever music is added.
  * [depthDb] is how far the music goes down under speech (-6 to -24 dB).
  */
+@kotlinx.serialization.Serializable
 data class DuckSettings(
     val on: Boolean = true,
     val depthDb: Float = -12f,

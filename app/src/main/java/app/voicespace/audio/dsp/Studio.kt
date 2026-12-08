@@ -10,6 +10,7 @@ import kotlin.math.sin
 import kotlin.math.PI
 
 /** Four broad tone controls in dB (-12..+12), tuned for voice. */
+@kotlinx.serialization.Serializable
 data class EqSettings(val bass: Float = 0f, val warmth: Float = 0f, val clarity: Float = 0f, val air: Float = 0f) {
     val isFlat get() = bass == 0f && warmth == 0f && clarity == 0f && air == 0f
 

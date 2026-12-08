@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -40,6 +41,7 @@ sealed interface AppState {
 
 @Singleton
 class SessionManager @Inject constructor(
+    @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
     private val auth: AuthRepository,
     private val profiles: ProfileRepository,
     private val ageGate: AgeGateStore,
@@ -64,8 +66,16 @@ class SessionManager @Inject constructor(
                     when {
                         blocked -> emit(AppState.AgeBlocked)
                         who == Who.Starting -> emit(AppState.Loading)
-                        who == Who.Nobody -> emit(AppState.SignedOut)
+                        who == Who.Nobody -> {
+                            // Signed out or account deleted: an unfinished post's recording goes too.
+                            withContext(app.voicespace.ui.record.DraftStore.io) { runCatching { app.voicespace.ui.record.DraftStore(context).clear() } }
+                            emit(AppState.SignedOut)
+                        }
                         who is Who.User && who.id != null -> {
+                            // An unfinished post left too long (or by someone else) goes, even if Record is never opened.
+                            withContext(app.voicespace.ui.record.DraftStore.io) {
+                                runCatching { app.voicespace.ui.record.DraftStore(context).dropIfStale(who.id) }
+                            }
                             if (state.value !is AppState.Ready) emit(AppState.Loading)
                             emit(resolveSignedIn(who.id))
                         }

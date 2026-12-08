@@ -1,9 +1,11 @@
 package app.voicespace.audio.dsp
 
 /** A sound effect placed at a point in the clip. */
+@kotlinx.serialization.Serializable
 data class SoundPlacement(val soundKey: String, val atMs: Long, val gain: Float = 0.8f)
 
 /** A background bed laid under the whole clip. */
+@kotlinx.serialization.Serializable
 data class BedSettings(val soundKey: String, val volume: Float = MUSIC) {
     companion object {
         // Library sounds sit at -20 dB RMS. At these levels music is ~7 dB under the voice in
@@ -14,6 +16,7 @@ data class BedSettings(val soundKey: String, val volume: Float = MUSIC) {
 }
 
 /** The clean-up controls. Noise: 0 off, 1 light, 2 medium, 3 strong. */
+@kotlinx.serialization.Serializable
 data class CleanUpSettings(
     val noise: Int = 2,
     val rumble: Boolean = true,
@@ -24,6 +27,7 @@ data class CleanUpSettings(
 enum class Channel(val label: String) { VOICE("Voice"), BACKGROUND("Music"), AMBIENCE("Ambience"), EFFECTS("Effects") }
 
 /** The mixing table. Music and ambience levels live in their [BedSettings.volume]. */
+@kotlinx.serialization.Serializable
 data class MixSettings(
     val voice: Float = 1f,
     val effects: Float = 1f,
@@ -34,6 +38,7 @@ data class MixSettings(
 }
 
 /** Everything the person chose in the studio for how their post sounds. */
+@kotlinx.serialization.Serializable
 data class AudioSettings(
     val cleanUp: CleanUpSettings = CleanUpSettings(),
     val effect: VoiceEffect = VoiceEffect.NONE,
