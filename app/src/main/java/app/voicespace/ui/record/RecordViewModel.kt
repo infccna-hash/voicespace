@@ -162,8 +162,7 @@ class RecordViewModel @Inject constructor(
     private var renderJob: Job? = null
 
     init {
-        val saved = prefs.getString("pads", null)?.split(',')?.filter { Sound.from(it) != null }
-        _ui.update { it.copy(pads = (saved?.takeIf { p -> p.size == PAD_COUNT } ?: defaultPads())) }
+        _ui.update { it.copy(pads = savedPads()) }
         loadCommunities()
         viewModelScope.launch {
             recorder.live.collect { live -> _ui.update { it.copy(elapsedMs = live.elapsedMs, level = live.level) } }
@@ -374,6 +373,10 @@ class RecordViewModel @Inject constructor(
     }
 
     val padsWithHeadphones: Boolean get() = padPlayer.headphones
+
+    /** Your soundboard as you set it up (long-press to change), or the default one. */
+    private fun savedPads(): List<String> =
+        prefs.getString("pads", null)?.split(',')?.filter { Sound.from(it) != null }?.takeIf { it.size == PAD_COUNT } ?: defaultPads()
 
     private fun defaultPads(): List<String> =
         (Sound.effects.filter { it != Sound.TADA } + Sound.effects).map { it.key }.distinct().take(PAD_COUNT)
@@ -600,7 +603,8 @@ class RecordViewModel @Inject constructor(
         recordJob?.cancel()
         clearCaches()
         pcm = ShortArray(0)
-        _ui.update { it.copy(phase = RecordPhase.READY, clipMs = 0, waveform = emptyList(), envelope = null, error = null) }
+        rawSounds = emptyList()
+        _ui.update { it.copy(phase = RecordPhase.READY, clipMs = 0, waveform = emptyList(), envelope = null, error = null, scene = null, pads = savedPads()) }
     }
 
     // ── publish
@@ -646,6 +650,7 @@ class RecordViewModel @Inject constructor(
                     RecordUi(
                         communities = it.communities, communitiesLoaded = true, communityId = it.communityId,
                         style = it.style, palette = it.palette, published = post,
+                        pads = savedPads(), // the soundboard is yours; it survives each post
                     )
                 }
             }.onFailure { e ->

@@ -561,9 +561,9 @@ internal fun DuckingControls(ui: RecordUi, vm: RecordViewModel) {
 @Composable
 internal fun PadGrid(ui: RecordUi, vm: RecordViewModel, big: Boolean) {
     var editing by remember { mutableStateOf<Int?>(null) }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ui.pads.chunked(4).forEachIndexed { r, row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEachIndexed { c, key ->
                     val index = r * 4 + c
                     val snd = Sound.from(key)
