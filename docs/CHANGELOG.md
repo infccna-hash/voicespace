@@ -8,7 +8,8 @@ aren't committed yet.
 
 ## 8 December 2026, afternoon (after 14:02)
 
-Fixes for two things the owner ran into on the phone, plus a small layout fix.
+Fixes for three things the owner ran into on the phone, plus small fixes. Items 1–5 and 7 are
+in [b568a5e] (docs in [427f7e5]); item 6 isn't committed yet.
 
 ### Posting
 1. **Your unfinished post survives the app being closed.** The owner uploaded a file, turned the
@@ -32,7 +33,11 @@ Fixes for two things the owner ran into on the phone, plus a small layout fix.
 5. The bottom menu is hidden while recording too, so a recording can't be left running in
    another tab. Back does nothing while a post is uploading, since leaving would cancel it
    halfway.
-6. New tests: 7 for the draft (it comes back exactly, another account's draft is deleted,
+6. **The screen stays on** while you record (a dark screen makes Android cut off the mic, so the
+   rest of the recording would be silent), preview on the loop, upload, and while a post plays
+   or loads in the full-screen feed, like a video app. Drive mode already did this and now uses
+   the same shared piece. When nothing plays, the screen can turn off as usual.
+7. New tests: 7 for the draft (it comes back exactly, another account's draft is deleted,
    clearing removes everything, an old draft is deleted, a draft dated in the future is
    deleted, app start drops only old or other people's drafts, no saved choices means no
    draft).

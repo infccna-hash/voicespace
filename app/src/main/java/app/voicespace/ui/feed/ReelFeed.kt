@@ -98,6 +98,8 @@ fun ReelFeed(
     queueKey: String,
     modifier: Modifier = Modifier,
 ) {
+    // Like a video: the screen stays on while a post plays here (or is loading the next one).
+    app.voicespace.ui.common.KeepScreenOn(playerUi.queueKey == queueKey && (playerUi.isPlaying || playerUi.isLoading))
     DisposableEffect(Unit) {
         player.enterImmersive()
         onDispose { player.leaveImmersive() }

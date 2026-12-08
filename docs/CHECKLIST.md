@@ -67,6 +67,9 @@ Built today, not confirmed on the phone yet:
 18. **The look's name and icon** at the top of the swipe row sit in the middle of the screen.
 19. **While recording or posting**: the bottom menu is hidden, and Back does nothing while a
     post is uploading.
+20. **The screen stays on**: record for a minute, preview your post on the loop, and listen to
+    posts in the full-screen feed without touching the phone. The screen shouldn't go dark,
+    and the recording shouldn't go silent. Pause playback: the screen can turn off again.
 
 ## Where the code and the spec's marks differ
 
@@ -406,6 +409,7 @@ Built today, not confirmed on the phone yet:
 | Your unfinished post survives Android closing the app (private draft on the phone) | ✅ | ✅ | ⏳ |
 | The bottom menu is hidden while recording, so a recording can't be left running in another tab | ✅ | ⏳ | ⏳ |
 | Back does nothing while a post is uploading (leaving would cancel it halfway) | ✅ | ⏳ | ⏳ |
+| The screen stays on while recording, previewing, uploading and playing in the full-screen feed (and in Drive mode) | ✅ | ⏳ | ⏳ |
 | The look's name and icon are truly centred at the top of the swipe row | ✅ | ⏳ | ⏳ |
 | Posting with Solo on keeps your chosen voice (it could post the voice without the Anonymous disguise) | ✅ | ⏳ | ⏳ |
 | One fewer full-length copy when mixing, none for the ducking display; one more out-of-memory case caught; a mix you've swiped past stops early | ✅ | ✅ | ⏳ |

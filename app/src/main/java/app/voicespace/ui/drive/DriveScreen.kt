@@ -140,12 +140,11 @@ fun DriveScreen(onExit: () -> Unit, vm: DriveViewModel = hiltViewModel()) {
     val ui by vm.player.ui.collectAsStateWithLifecycle()
     val feed by vm.feed.ui.collectAsStateWithLifecycle()
     val source by vm.source.collectAsStateWithLifecycle()
-    val view = LocalView.current
+    // The screen stays on while driving; the mini player hides (this screen shows it all).
+    app.voicespace.ui.common.KeepScreenOn()
     DisposableEffect(Unit) {
-        // The screen stays on while driving; the mini player hides (this screen shows it all).
-        view.keepScreenOn = true
         vm.player.enterImmersive()
-        onDispose { view.keepScreenOn = false; vm.player.leaveImmersive() }
+        onDispose { vm.player.leaveImmersive() }
     }
     val post = ui.post?.takeIf { ui.queueKey == DRIVE_QUEUE }
     val palette = VisualPalette.from(post?.visualPalette)

@@ -65,7 +65,8 @@ All under `app/src/main/java/app/voicespace/`.
 ### 3.1 Getting the sound in
 
 - `VoiceRecorder` records 16-bit mono PCM at 48 kHz **into memory** (it writes nothing itself; the
-  posting screen's draft is separate, §3.7), up to the limit it's given (posts 2 min, comments and chat messages 60 s), and reports the live level.
+  posting screen's draft is separate, §3.7), up to the limit it's given (posts 2 min, comments
+  and chat messages 60 s), and reports the live level.
 - `AudioDecoder` turns a picked file (MP3, M4A, WAV, OGG, FLAC; any rate, mono or stereo) into
   48 kHz mono float samples, decoding only the first part it needs (2 minutes for a post or a
   background). Bundled sounds go through the same decoder.
@@ -234,6 +235,9 @@ picker). `ui/record/DraftStore.kt` keeps the unfinished post so it comes back as
   off it shows the Minimal style.
 - **Feeds**: `ui/feed/FeedPager` loads pages; `ReelFeed` is the full-screen swipe feed;
   `MiniPlayer` and `NowPlaying` show what's playing elsewhere.
+- **Keeping the screen on**: `ui/common/KeepScreenOn` is shared and counts who's asking, so the
+  screen may sleep only when no one is. Used by the posting screen (recording, loop preview,
+  uploading), `ReelFeed` (while its post plays or loads) and Drive mode.
 - **Drive mode** (`ui/drive/DriveScreen.kt`): keeps the screen on, plays For You, falls back to the
   newest posts in your communities when For You is empty, loads more near the end of the queue
   and starts over when everything has been heard (or when loading more fails there).

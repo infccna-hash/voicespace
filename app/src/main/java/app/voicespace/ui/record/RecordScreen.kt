@@ -142,6 +142,10 @@ fun RecordScreen(
         if (editing) vm.player.enterImmersive() // and the mini player
         onDispose { Chrome.hideBottomBar.value = false; if (editing) vm.player.leaveImmersive() }
     }
+    // The screen stays on while recording (a dark screen cuts the mic off), posting, or previewing.
+    app.voicespace.ui.common.KeepScreenOn(
+        ui.phase == RecordPhase.RECORDING || ui.phase == RecordPhase.PUBLISHING || (ui.phase == RecordPhase.REVIEW && ui.looping),
+    )
     // The loop pauses when the app goes to the background.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {

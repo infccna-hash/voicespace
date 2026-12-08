@@ -71,10 +71,11 @@ What changed when: [`CHANGELOG.md`](CHANGELOG.md).
   off, another app), your unfinished post comes back as you left it. The draft stays private on
   the phone (never backed up) and is deleted when you post, press Retake, sign out or delete
   your account, or after 3 days
+- The screen stays on while you record, preview and post (a dark screen would cut off the mic)
 
 ### 5. Listening
 - Full-screen swipe feed (like Reels) with visuals that move with the voice
-  (9 visual styles, 8 colour sets)
+  (9 visual styles, 8 colour sets). The screen stays on while a post plays
 - Posts play one after another, even with the screen off; car and headset buttons work
 - Mini player while browsing, and a notification with playback controls
 - Playback speed 1×, 1.5× or 2×
