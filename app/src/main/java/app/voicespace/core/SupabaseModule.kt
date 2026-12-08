@@ -33,5 +33,6 @@ object SupabaseModule {
         install(Postgrest)
         install(Storage)
         install(Functions)
+        install(io.github.jan.supabase.realtime.Realtime)
     }
 }

@@ -1,5 +1,13 @@
 package app.voicespace.ui.main
 
+import androidx.compose.ui.text.font.FontWeight
+
+import androidx.compose.ui.unit.sp
+
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+import kotlinx.coroutines.launch
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -58,7 +66,6 @@ import app.voicespace.ui.communities.CommunityScreen
 import app.voicespace.ui.communities.CreateCommunityScreen
 import app.voicespace.ui.communities.DiscoverScreen
 import app.voicespace.ui.communities.MembersScreen
-import app.voicespace.ui.home.ChatsPlaceholder
 import app.voicespace.ui.home.HomeScreen
 import app.voicespace.ui.record.RecordScreen
 import app.voicespace.ui.feed.MiniPlayer
@@ -81,6 +88,8 @@ import kotlin.reflect.KClass
 @Serializable object EditProfileRoute
 @Serializable object SettingsRoute
 @Serializable object DriveRoute
+@Serializable data class ConversationRoute(val conversationId: String)
+@Serializable object NewChatRoute
 
 private data class Tab(val route: Any, val routeClass: KClass<*>, val label: String, val icon: ImageVector, val selectedIcon: ImageVector)
 
@@ -98,6 +107,10 @@ fun MainScaffold() {
     val backStack by nav.currentBackStackEntryAsState()
     val destination = backStack?.destination
     val showBar = tabs.any { tab -> destination?.hierarchy?.any { it.hasRoute(tab.routeClass) } == true }
+    // Unread badge on Chats: refreshed live and whenever the screen changes.
+    val chats: app.voicespace.ui.chat.ChatsViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+    val chatsUi by chats.ui.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(destination?.route) { chats.refresh() }
 
     Scaffold(
         bottomBar = {
@@ -105,6 +118,7 @@ fun MainScaffold() {
             MiniPlayer()
             if (showBar) RiftNavBar(
                 tabs = tabs,
+                chatUnread = chatsUi.unread,
                 isSelected = { tab -> destination?.hierarchy?.any { it.hasRoute(tab.routeClass) } == true },
                 onSelect = { tab ->
                     nav.navigate(tab.route) {
@@ -119,6 +133,10 @@ fun MainScaffold() {
     ) { padding ->
         val openCommunity: (String) -> Unit = { nav.navigate(CommunityRoute(it)) }
         val openUser: (String) -> Unit = { nav.navigate(UserProfileRoute(it)) }
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        val startChat: (String) -> Unit = { uid ->
+            scope.launch { chats.startWith(uid)?.let { id -> nav.navigate(ConversationRoute(id)) } }
+        }
         NavHost(nav, startDestination = HomeRoute, modifier = Modifier.padding(padding)) {
             composable<HomeRoute> {
                 HomeScreen(
@@ -136,7 +154,20 @@ fun MainScaffold() {
                     onLeave = { nav.popBackStack() },
                 )
             }
-            composable<ChatsRoute> { ChatsPlaceholder() }
+            composable<ChatsRoute> {
+                app.voicespace.ui.chat.ChatsScreen(onOpen = { nav.navigate(ConversationRoute(it)) }, onNew = { nav.navigate(NewChatRoute) })
+            }
+            composable<ConversationRoute> { entry ->
+                app.voicespace.ui.chat.ConversationScreen(
+                    conversationId = entry.toRoute<ConversationRoute>().conversationId,
+                    onBack = { nav.popBackStack() }, onOpenUser = openUser,
+                )
+            }
+            composable<NewChatRoute> {
+                app.voicespace.ui.chat.NewChatScreen(onBack = { nav.popBackStack() }, onOpened = { id ->
+                    nav.navigate(ConversationRoute(id)) { popUpTo<NewChatRoute> { inclusive = true } }
+                })
+            }
             composable<MyProfileRoute> {
                 ProfileScreen(
                     userId = null,
@@ -155,6 +186,7 @@ fun MainScaffold() {
                     onSettings = { nav.navigate(SettingsRoute) },
                     onBack = { nav.popBackStack() },
                     onOpenUser = openUser,
+                    onMessage = { uid -> startChat(uid) },
                 )
             }
             composable<CommunityRoute> {
@@ -188,7 +220,7 @@ fun MainScaffold() {
 
 /** Floating glass bar; Record is a glowing portal in the middle. */
 @Composable
-private fun RiftNavBar(tabs: List<Tab>, isSelected: (Tab) -> Boolean, onSelect: (Tab) -> Unit) {
+private fun RiftNavBar(tabs: List<Tab>, isSelected: (Tab) -> Boolean, onSelect: (Tab) -> Unit, chatUnread: Int = 0) {
     Box(
         Modifier.fillMaxWidth()
             .background(Brush.verticalGradient(listOf(Color.Transparent, Rift.Void.copy(alpha = 0.9f))))
@@ -234,6 +266,12 @@ private fun RiftNavBar(tabs: List<Tab>, isSelected: (Tab) -> Boolean, onSelect: 
                             Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp).size(4.dp)
                                 .background(Rift.Cyan, CircleShape),
                         )
+                        if (tab.route == ChatsRoute && chatUnread > 0) Box(
+                            Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 6.dp)
+                                .size(18.dp).background(Rift.Magenta, CircleShape)
+                                .semantics { contentDescription = "$chatUnread unread" },
+                            contentAlignment = Alignment.Center,
+                        ) { Text(if (chatUnread > 9) "9+" else "$chatUnread", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
                     }
                 }
             }

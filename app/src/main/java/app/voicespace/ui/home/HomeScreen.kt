@@ -204,9 +204,3 @@ fun HomeScreen(
     }
 }
 
-@Composable
-fun ChatsPlaceholder() = MessageBox(
-    "Voice chats are on the way",
-    "Private voice messages with people you follow will live here.",
-    Icons.AutoMirrored.Outlined.Chat,
-)

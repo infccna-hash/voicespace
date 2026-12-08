@@ -312,5 +312,19 @@ select pg_temp.check(not exists (select 1 from public.interactions where user_id
 select pg_temp.check(exists (select 1 from public.for_you(50) f where f.id = '30000000-0000-0000-0000-0000000000a1'),
                      'after a reset, heard posts come back');
 
+-- ── chat list (migration 10)
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000e');
+select public.start_conversation(array['00000000-0000-0000-0000-00000000000c']::uuid[]) as conv \gset
+insert into public.messages (conversation_id, sender_id, audio_path, duration_ms)
+  values (:'conv', auth.uid(), auth.uid()::text || '/m1.m4a', 1500);
+select pg_temp.check((select last_duration = 1500 and unread = 0 and jsonb_array_length(members) = 1
+                        from public.my_conversations() where id = :'conv'), 'my_conversations shows the latest message');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+select pg_temp.check((select unread = 1 from public.my_conversations() where id = :'conv'), 'the recipient sees 1 unread');
+update public.conversation_members set last_read_at = now(), accepted = true where conversation_id = :'conv' and user_id = auth.uid();
+select pg_temp.check((select unread = 0 and accepted from public.my_conversations() where id = :'conv'), 'reading clears unread');
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+select pg_temp.check(not exists (select 1 from public.my_conversations() where id = :'conv'), 'outsiders do not see the conversation');
+
 \echo ALL RLS TESTS PASSED
 rollback;
