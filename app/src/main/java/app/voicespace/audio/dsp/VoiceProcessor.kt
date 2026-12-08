@@ -14,9 +14,9 @@ data class CleanUpSettings(
     val level: Boolean = true,
 )
 
-enum class Channel(val label: String) { VOICE("Voice"), BACKGROUND("Background"), EFFECTS("Effects") }
+enum class Channel(val label: String) { VOICE("Voice"), BACKGROUND("Music"), AMBIENCE("Ambience"), EFFECTS("Effects") }
 
-/** The mixing table. Background level lives in [BedSettings.volume]. */
+/** The mixing table. Music and ambience levels live in their [BedSettings.volume]. */
 data class MixSettings(
     val voice: Float = 1f,
     val effects: Float = 1f,
@@ -35,6 +35,11 @@ data class AudioSettings(
     val sounds: List<SoundPlacement> = emptyList(),
     val bed: BedSettings? = null,
     val mix: MixSettings = MixSettings(),
+    /** A looped atmosphere (rain, café…) on its own lane, ducked under speech like the music. */
+    val ambience: BedSettings? = null,
+    val duck: DuckSettings = DuckSettings(),
+    /** One-knob compressor, 0 (off) to 1. */
+    val punch: Float = 0f,
 )
 
 /**
@@ -89,11 +94,16 @@ object VoiceProcessor {
 
     /** Stage 3: loudness, the mixing table, then the limiter. */
     fun finish(shaped: FloatArray, settings: AudioSettings, loadSound: (String) -> FloatArray?): FloatArray {
-        val levelled = if (settings.cleanUp.level) Loudness.normalise(shaped) else shaped.copyOf()
+        val punched = Compressor.punch(shaped, settings.punch)
+        val levelled = if (settings.cleanUp.level) Loudness.normalise(punched) else punched
+        // Ducking follows the voice itself, before its fader, so muting the voice to check
+        // the music still shows where it will dip.
+        val duck = if (settings.bed != null || settings.ambience != null || settings.duck.effects)
+            Ducking.perSample(Ducking.curve(levelled, settings.duck), levelled.size) else null
         val m = settings.mix
         val voiceGain = if (m.audible(Channel.VOICE)) m.voice else 0f
         for (i in levelled.indices) levelled[i] *= voiceGain
-        return Loudness.limit(mix(levelled, settings, loadSound))
+        return Loudness.limit(mix(levelled, settings, loadSound, duck))
     }
 
     /**
@@ -121,19 +131,23 @@ object VoiceProcessor {
     }
 
     /** Adds placed sounds and the looped bed (with short fades) on top of [voice]. */
-    fun mix(voice: FloatArray, settings: AudioSettings, loadSound: (String) -> FloatArray?): FloatArray {
+    fun mix(voice: FloatArray, settings: AudioSettings, loadSound: (String) -> FloatArray?, duck: FloatArray? = null): FloatArray {
         val out = voice.copyOf()
         val m = settings.mix
-        settings.bed?.takeIf { m.audible(Channel.BACKGROUND) }?.let { bed ->
+        fun lane(bed: BedSettings?, channel: Channel, duckShare: Float) {
+            if (bed == null || !m.audible(channel)) return
             val loop = loadSound(bed.soundKey)
-            if (loop != null && loop.isNotEmpty()) {
-                val fade = SR / 2
-                for (i in out.indices) {
-                    val env = minOf(1f, i / fade.toFloat(), (out.size - 1 - i) / fade.toFloat()).coerceAtLeast(0f)
-                    out[i] += loop[i % loop.size] * bed.volume * env
-                }
+            if (loop == null || loop.isEmpty()) return
+            val fade = SR / 2
+            for (i in out.indices) {
+                val env = minOf(1f, i / fade.toFloat(), (out.size - 1 - i) / fade.toFloat()).coerceAtLeast(0f)
+                // duckShare 1 = the full dip; 0.6 = a gentler dip for ambience.
+                val d = duck?.let { g -> Math.pow(g[i].toDouble(), duckShare.toDouble()).toFloat() } ?: 1f
+                out[i] += loop[i % loop.size] * bed.volume * env * d
             }
         }
+        lane(settings.bed, Channel.BACKGROUND, 1f)
+        lane(settings.ambience, Channel.AMBIENCE, 0.6f)
         val fx = if (m.audible(Channel.EFFECTS)) m.effects else 0f
         if (fx > 0f) for (s in settings.sounds) {
             val sound = loadSound(s.soundKey) ?: continue
@@ -141,7 +155,7 @@ object VoiceProcessor {
             for (j in sound.indices) {
                 val i = start + j
                 if (i >= out.size) break
-                out[i] += sound[j] * s.gain * fx
+                out[i] += sound[j] * s.gain * fx * (if (settings.duck.effects && duck != null) duck[i] else 1f)
             }
         }
         return out

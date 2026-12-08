@@ -4,7 +4,7 @@
 
 All the code is on GitHub (`infccna-hash/voicespace`). The latest phone app is `~/VoiceSpace.apk`.
 
-Automated checks: the app builds, the 72 app tests and 77 database tests pass, and the welcome screen was checked on an emulator. Most screens haven't been tried on a real phone yet.
+Automated checks: the app builds, the 81 app tests and 77 database tests pass, and the welcome screen was checked on an emulator. Most screens haven't been tried on a real phone yet.
 
 ---
 
@@ -31,13 +31,24 @@ Automated checks: the app builds, the 72 app tests and 77 database tests pass, a
 - **Swipe left or right through 12 sound looks**, hearing each one straight away on the loop:
   Clear, Other dimension, Deep space, Warm studio, Concert hall, Radio, Robot, Giant, Tiny,
   Canyon, On the phone, Anonymous
-- Buttons on the right: background music, sound effects, colours, trim, Studio
+- Buttons on the right: Magic, Scenes, Music, Pads, Colours, Trim, Studio
+- **Magic** ✨: one tap for full clean-up, levelling and Punch
+- **Scenes** (8): Radio Host, Late-Night Podcast, Storyteller, Anonymous Confession, Hype, Comedy,
+  Other Dimension, Whisper ASMR. One tap sets voice, music, ambience, pads and visual.
+  Anonymous Confession locks the disguise on.
+- **Auto-ducking**: the music dips while you talk and comes back up in the pauses (and swells in
+  long pauses). On by default; "How much" and "How fast" (Smooth / Normal / Snappy); the curve is
+  drawn under your voice. Ambience dips too, more gently.
+- **Soundboard**: 12 pads. Tap them while recording (they land where you hit them) or while
+  previewing. Long-press a pad to swap its sound.
+- **Ambience** lane: Rain, Café, City, Night crickets, Ocean, Fireplace, Forest wind, Space hum
 - **Studio:**
-  - mixing table: voice, background and effects faders, with Mute and Solo
+  - mixing table: voice, music, ambience and effects faders, with Mute and Solo
+  - Punch (one-knob compressor)
   - noise reduction, rumble filter, de-esser, volume levelling
   - Bass, Warmth, Clarity and Air sliders
   - echo spaces: Room, Hall, Cathedral, Dimension
-- **Sound library:** 12 effects and 10 backgrounds, all made by the app's own sound
+- **Sound library:** 13 effects, 6 music beds (by mood) and 8 ambiences, all made by the app's own sound
   generator (no copyright issues). You can also upload your own background sound.
 - Then: title, pick a community, post
 
@@ -94,6 +105,11 @@ Automated checks: the app builds, the 72 app tests and 77 database tests pass, a
 5. **Speech-to-text:** captions, search by words and automatic moderation; needs a paid speech service
 6. **Approving posts by hand:** everything is approved automatically for now. That changes
    once moderation (item 5) exists.
+
+### Next from the spec (§10)
+- Anonymity checks with tests, and storing the upload rights tick with the post
+- Weighted reporting and rate limits
+- Under-18 rules
 
 ### I can build these next
 7. **Android Auto:** show the app on the car's own screen (can't be tested without a car or

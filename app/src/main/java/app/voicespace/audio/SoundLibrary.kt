@@ -6,10 +6,13 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
-enum class SoundKind { EFFECT, BED }
+enum class SoundKind { EFFECT, BED, AMBIENCE }
+
+/** Music moods, for browsing and for Scenes. */
+enum class Mood(val label: String) { CHILL("Chill"), HYPE("Hype"), EMOTIONAL("Emotional"), DARK("Dark"), FUNNY("Funny"), CINEMATIC("Cinematic") }
 
 /** A bundled sound. Keys match the files in assets/sounds (see LICENSES.md). */
-enum class Sound(val key: String, val label: String, val emoji: String, val kind: SoundKind) {
+enum class Sound(val key: String, val label: String, val emoji: String, val kind: SoundKind, val mood: Mood? = null) {
     APPLAUSE("applause", "Applause", "👏", SoundKind.EFFECT),
     DING("ding", "Ding", "🔔", SoundKind.EFFECT),
     DRUM_ROLL("drum_roll", "Drum roll", "🥁", SoundKind.EFFECT),
@@ -22,21 +25,29 @@ enum class Sound(val key: String, val label: String, val emoji: String, val kind
     SPARKLE("sparkle", "Sparkle", "✨", SoundKind.EFFECT),
     RISER("riser", "Riser", "🚀", SoundKind.EFFECT),
     IMPACT("impact", "Impact", "💥", SoundKind.EFFECT),
-    SOFT_PADS("soft_pads", "Soft music", "🎹", SoundKind.BED),
-    LOFI_BEAT("lofi_beat", "Lo-fi beat", "🎧", SoundKind.BED),
-    RAIN("rain", "Rain", "🌧️", SoundKind.BED),
-    DEEP_SPACE("deep_space_drone", "Deep space", "🪐", SoundKind.BED),
-    NEBULA("nebula_pads", "Nebula", "🌌", SoundKind.BED),
-    OCEAN("ocean_waves", "Ocean", "🌊", SoundKind.BED),
-    NIGHT_FOREST("night_forest", "Night forest", "🌙", SoundKind.BED),
-    WIND("wind", "Wind", "🍃", SoundKind.BED),
-    SYNTHWAVE("synthwave", "Synthwave", "🌆", SoundKind.BED),
-    HEARTBEAT("heartbeat", "Heartbeat", "💓", SoundKind.BED);
+    AIRHORN("airhorn", "Airhorn", "📯", SoundKind.EFFECT),
+    // Music
+    SOFT_PADS("soft_pads", "Soft music", "🎹", SoundKind.BED, Mood.EMOTIONAL),
+    LOFI_BEAT("lofi_beat", "Lo-fi beat", "🎧", SoundKind.BED, Mood.CHILL),
+    SYNTHWAVE("synthwave", "Synthwave", "🌆", SoundKind.BED, Mood.HYPE),
+    NEBULA("nebula_pads", "Nebula", "🌌", SoundKind.BED, Mood.CINEMATIC),
+    DEEP_SPACE("deep_space_drone", "Deep space", "🪐", SoundKind.BED, Mood.DARK),
+    HEARTBEAT("heartbeat", "Heartbeat", "💓", SoundKind.BED, Mood.DARK),
+    // Ambience
+    RAIN("rain", "Rain", "🌧️", SoundKind.AMBIENCE),
+    CAFE("cafe", "Café", "☕", SoundKind.AMBIENCE),
+    CITY("city", "City", "🏙️", SoundKind.AMBIENCE),
+    NIGHT_FOREST("night_forest", "Night crickets", "🌙", SoundKind.AMBIENCE),
+    OCEAN("ocean_waves", "Ocean", "🌊", SoundKind.AMBIENCE),
+    FIREPLACE("fireplace", "Fireplace", "🔥", SoundKind.AMBIENCE),
+    WIND("wind", "Forest wind", "🍃", SoundKind.AMBIENCE),
+    SPACE_HUM("space_hum", "Space hum", "🛸", SoundKind.AMBIENCE);
 
     companion object {
         fun from(key: String): Sound? = entries.firstOrNull { it.key == key }
         val effects get() = entries.filter { it.kind == SoundKind.EFFECT }
         val beds get() = entries.filter { it.kind == SoundKind.BED }
+        val ambiences get() = entries.filter { it.kind == SoundKind.AMBIENCE }
     }
 }
 

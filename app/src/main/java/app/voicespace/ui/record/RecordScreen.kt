@@ -35,6 +35,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Theaters
+import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
@@ -180,6 +184,7 @@ private fun CaptureScreen(ui: RecordUi, vm: RecordViewModel) {
     val pickClip = rememberAudioPicker { uri, _ -> vm.importClip(uri) }
     val recording = ui.phase == RecordPhase.RECORDING
     val level by animateFloatAsState(if (recording) ui.level else 0f, label = "level")
+    var showPads by rememberSaveable { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize().riftBackground()) {
         // The mic level drives the portal, so you can see it hearing you.
@@ -197,6 +202,14 @@ private fun CaptureScreen(ui: RecordUi, vm: RecordViewModel) {
                 fontFamily = Unbounded, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, color = Rift.Starlight,
             )
             Spacer(Modifier.weight(1f))
+            if (showPads) {
+                PadGrid(ui, vm, big = true)
+                Text(
+                    if (vm.padsWithHeadphones) "Tap pads while you record: they land right where you hit them."
+                    else "Tap pads while you record: they land right where you hit them. Plug in headphones to hear them live.",
+                    color = Rift.Muted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp),
+                )
+            }
             Text(
                 Formatters.duration(ui.elapsedMs), fontSize = 44.sp, fontWeight = FontWeight.Light, color = Rift.Starlight,
             )
@@ -215,7 +228,7 @@ private fun CaptureScreen(ui: RecordUi, vm: RecordViewModel) {
                         contentAlignment = Alignment.Center,
                     ) { Icon(if (recording) Icons.Filled.Stop else Icons.Filled.Mic, null, tint = Rift.Starlight, modifier = Modifier.size(42.dp)) }
                 }
-                Spacer(Modifier.size(64.dp))
+                SideButton(Icons.Outlined.GridView, "Pads", active = showPads) { showPads = !showPads }
             }
             Spacer(Modifier.height(12.dp))
             Text(
@@ -233,21 +246,25 @@ private fun CaptureScreen(ui: RecordUi, vm: RecordViewModel) {
 }
 
 @Composable
-private fun SideButton(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+private fun SideButton(icon: ImageVector, label: String, enabled: Boolean = true, active: Boolean = false, onClick: () -> Unit) {
     Column(
         Modifier.clip(RoundedCornerShape(16.dp)).clickable(enabled = enabled, onClick = onClick).padding(8.dp)
             .semantics { role = Role.Button },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)).border(1.dp, Rift.Starlight.copy(alpha = 0.2f), CircleShape),
-            contentAlignment = Alignment.Center) { Icon(icon, null, tint = if (enabled) Color.White else Rift.Muted) }
+        Box(
+            Modifier.size(48.dp).clip(CircleShape)
+                .background(if (active) Brush.radialGradient(listOf(Rift.Violet, Rift.Magenta)) else Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.35f), Color.Black.copy(alpha = 0.35f))))
+                .border(1.dp, if (active) Rift.Cyan else Rift.Starlight.copy(alpha = 0.2f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon, null, tint = if (enabled) Color.White else Rift.Muted) }
         Text(label, color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
     }
 }
 
 // ── 2. Looks: swipe and hear it live ──────────────────────────────────────────────────────
 
-private enum class Tool { BACKGROUND, EFFECTS, COLOURS, TRIM }
+private enum class Tool { BACKGROUND, PADS, COLOURS, TRIM, SCENES }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -257,12 +274,15 @@ private fun LooksScreen(ui: RecordUi, vm: RecordViewModel, onNext: () -> Unit, o
     LaunchedEffect(pager) {
         snapshotFlow { pager.settledPage }.distinctUntilChanged().collect { vm.selectLook(looks[it]) }
     }
+    // A scene can change the look; follow it.
+    LaunchedEffect(ui.look) { if (pager.settledPage != ui.look.ordinal) pager.scrollToPage(ui.look.ordinal) }
+    val locked = ui.scene?.lockLook == true
     var tool by remember { mutableStateOf<Tool?>(null) }
     var studio by rememberSaveable { mutableStateOf(false) }
     if (studio) StudioScreen(ui, vm, onClose = { studio = false })
 
     Box(Modifier.fillMaxSize().background(Rift.Void)) {
-        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
+        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1, userScrollEnabled = !locked) { page ->
             val look = looks[page]
             val current = page == pager.settledPage
             // While you swipe, every page moves; the one you land on moves with your real sound.
@@ -291,9 +311,15 @@ private fun LooksScreen(ui: RecordUi, vm: RecordViewModel, onNext: () -> Unit, o
                     Modifier.align(Alignment.TopCenter).padding(top = 64.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text(look.emoji, fontSize = 40.sp)
-                    Text(look.label, fontFamily = Unbounded, fontWeight = FontWeight.SemiBold, fontSize = 24.sp, color = Color.White)
-                    Text(look.line, color = Color.White.copy(alpha = 0.75f), fontSize = 14.sp)
+                    val scene = ui.scene.takeIf { current }
+                    Text(scene?.emoji ?: look.emoji, fontSize = 40.sp)
+                    Text(scene?.label ?: look.label, fontFamily = Unbounded, fontWeight = FontWeight.SemiBold, fontSize = 24.sp, color = Color.White)
+                    Text(scene?.line ?: look.line, color = Color.White.copy(alpha = 0.75f), fontSize = 14.sp)
+                    if (look == SoundLook.ANONYMOUS) Text(
+                        "Disguise makes you harder to recognise, but it doesn't guarantee anonymity: what you say can still identify you.",
+                        color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 48.dp, vertical = 6.dp),
+                    )
                 }
             }
         }
@@ -322,8 +348,10 @@ private fun LooksScreen(ui: RecordUi, vm: RecordViewModel, onNext: () -> Unit, o
             Modifier.align(Alignment.CenterEnd).padding(end = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            SideButton(Icons.Outlined.LibraryMusic, "Music") { tool = Tool.BACKGROUND }
-            SideButton(Icons.Outlined.AutoAwesome, "Effects") { tool = Tool.EFFECTS }
+            SideButton(Icons.Outlined.AutoFixHigh, if (ui.magic) "Magic on" else "Magic", active = ui.magic) { vm.toggleMagic() }
+            SideButton(Icons.Outlined.Theaters, "Scenes", active = ui.scene != null) { tool = Tool.SCENES }
+            SideButton(Icons.Outlined.LibraryMusic, "Music", active = ui.audio.bed != null || ui.audio.ambience != null) { tool = Tool.BACKGROUND }
+            SideButton(Icons.Outlined.GridView, "Pads", active = ui.audio.sounds.isNotEmpty()) { tool = Tool.PADS }
             SideButton(Icons.Outlined.Palette, "Colours") { tool = Tool.COLOURS }
             SideButton(Icons.Outlined.ContentCut, "Trim") { tool = Tool.TRIM }
             SideButton(Icons.Outlined.Tune, "Studio") { studio = true }
@@ -331,7 +359,8 @@ private fun LooksScreen(ui: RecordUi, vm: RecordViewModel, onNext: () -> Unit, o
 
         // Bottom: where you are in the loop, retake, next.
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(16.dp)) {
-            Text("Swipe ← → to change the sound", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp,
+            Text(if (locked) "Anonymous scene: your disguise stays on. Change it in Scenes." else "Swipe ← → to change the sound",
+                color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp,
                 modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp))
             LinearProgressIndicator(
                 progress = { ((ui.previewPositionMs ?: 0).toFloat() / ui.trimmedMs.coerceAtLeast(1)).coerceIn(0f, 1f) },
@@ -365,29 +394,36 @@ private fun ToolSheet(tool: Tool, ui: RecordUi, vm: RecordViewModel, onDismiss: 
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 20.dp)) {
             when (tool) {
                 Tool.BACKGROUND -> {
-                    SheetTitle("Background music", "Plays under your voice. You hear it right away.")
+                    SheetTitle("Music & ambience", "Music dips while you talk and comes back in the pauses.")
                     val pickBed = rememberAudioPicker { uri, name -> vm.importBed(uri, name) }
                     val key = ui.audio.bed?.soundKey
+                    Text("Music", color = Rift.Haze, fontWeight = FontWeight.Medium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         FilterChip(selected = key == null, onClick = { vm.setBed(null) }, label = { Text("None") })
-                        Sound.beds.forEach { b -> FilterChip(selected = key == b.key, onClick = { vm.setBed(b) }, label = { Text("${b.emoji} ${b.label}") }) }
+                        Sound.beds.forEach { b ->
+                            FilterChip(selected = key == b.key, onClick = { vm.setBed(b) },
+                                label = { Text("${b.emoji} ${b.label}" + (b.mood?.let { m -> " · ${m.label}" } ?: "")) })
+                        }
                         ui.customBedName?.let { n -> FilterChip(selected = key == CUSTOM_BED, onClick = vm::useCustomBed, label = { Text("🎵 $n") }) }
                         AssistChip(onClick = pickBed, enabled = !ui.importing, label = { Text(if (ui.importing) "Loading…" else "📁 From my phone") })
                     }
-                    if (ui.audio.bed != null) {
-                        Text("Volume", color = Rift.Haze, modifier = Modifier.padding(top = 12.dp))
-                        androidx.compose.material3.Slider(
-                            value = ui.audio.bed.volume, onValueChange = vm::setBedVolume, valueRange = 0f..MAX_FADER,
-                        )
-                    }
-                }
-                Tool.EFFECTS -> {
-                    SheetTitle("Sound effects", "Tap while it plays to drop one in at that moment.")
+                    ui.audio.bed?.let { bed -> LabeledSlider("Music volume", bed.volume, 0f..MAX_FADER, vm::setBedVolume) }
+
+                    Text("Ambience", color = Rift.Haze, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 14.dp))
+                    val amb = ui.audio.ambience?.soundKey
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Sound.effects.forEach { snd -> AssistChip(onClick = { vm.addSound(snd) }, label = { Text("${snd.emoji} ${snd.label}") }) }
+                        FilterChip(selected = amb == null, onClick = { vm.setAmbience(null) }, label = { Text("None") })
+                        Sound.ambiences.forEach { a -> FilterChip(selected = amb == a.key, onClick = { vm.setAmbience(a) }, label = { Text("${a.emoji} ${a.label}") }) }
                     }
+                    ui.audio.ambience?.let { a -> LabeledSlider("Ambience volume", a.volume, 0f..MAX_FADER, vm::setAmbienceVolume) }
+
+                    if (ui.audio.bed != null || ui.audio.ambience != null) DuckingControls(ui, vm)
+                }
+                Tool.PADS -> {
+                    SheetTitle("Soundboard", "Tap a pad while it plays to drop the sound in right there. Long-press to swap a pad.")
+                    PadGrid(ui, vm, big = false)
                     if (ui.audio.sounds.isNotEmpty()) {
-                        Text("Added (tap to remove)", color = Rift.Haze, modifier = Modifier.padding(top = 12.dp))
+                        Text("In your clip (tap to remove)", color = Rift.Haze, modifier = Modifier.padding(top = 12.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ui.audio.sounds.forEachIndexed { i, p ->
                                 val snd = Sound.from(p.soundKey)
@@ -395,6 +431,30 @@ private fun ToolSheet(tool: Tool, ui: RecordUi, vm: RecordViewModel, onDismiss: 
                             }
                         }
                     }
+                }
+                Tool.SCENES -> {
+                    SheetTitle("Scenes", "One tap sets the voice, music, ambience, pads and visual. You can still change anything after.")
+                    SoundScene.entries.chunked(2).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 10.dp)) {
+                            row.forEach { sc ->
+                                val on = ui.scene == sc
+                                Column(
+                                    Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
+                                        .background(if (on) Brush.linearGradient(listOf(Rift.Violet, Rift.Magenta)) else Brush.linearGradient(listOf(Rift.Nebula, Rift.NebulaHigh)))
+                                        .border(1.dp, if (on) Rift.Cyan else Rift.Starlight.copy(alpha = 0.1f), RoundedCornerShape(16.dp))
+                                        .clickable { vm.applyScene(if (on) null else sc); if (!on) onDismiss() }
+                                        .padding(12.dp)
+                                        .semantics { role = Role.Button },
+                                ) {
+                                    Text(sc.emoji, fontSize = 24.sp)
+                                    Text(sc.label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                    Text(sc.line, color = Color.White.copy(alpha = 0.75f), fontSize = 11.sp, lineHeight = 14.sp)
+                                }
+                            }
+                            if (row.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                    if (ui.scene != null) TextButton(onClick = { vm.applyScene(null) }) { Text("Leave the scene (keep the sound)") }
                 }
                 Tool.COLOURS -> {
                     SheetTitle("Visual", "How your post moves on screen.")
@@ -417,6 +477,106 @@ private fun ToolSheet(tool: Tool, ui: RecordUi, vm: RecordViewModel, onDismiss: 
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun LabeledSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit, valueText: String? = null) {
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = Rift.Haze, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        valueText?.let { Text(it, color = Rift.Muted, fontSize = 12.sp) }
+    }
+    androidx.compose.material3.Slider(value = value, onValueChange = onChange, valueRange = range)
+}
+
+/** On/off, how much, how fast, and the curve itself, drawn under the voice. */
+@Composable
+private fun DuckingControls(ui: RecordUi, vm: RecordViewModel) {
+    val d = ui.audio.duck
+    Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Ducking", color = Rift.Starlight, fontWeight = FontWeight.SemiBold)
+            Text("Music steps aside when you talk", color = Rift.Muted, fontSize = 12.sp)
+        }
+        androidx.compose.material3.Switch(checked = d.on, onCheckedChange = { vm.setDuck(d.copy(on = it)) })
+    }
+    if (!d.on) return
+    // The curve: full height = full music. It dips where you speak.
+    if (ui.duckCurve.isNotEmpty()) {
+        val curve = ui.duckCurve
+        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(56.dp).padding(vertical = 6.dp).clip(RoundedCornerShape(8.dp)).background(Rift.Nebula)) {
+            val w = size.width / curve.size
+            ui.waveform.takeIf { it.isNotEmpty() }?.let { bars ->
+                val bw = size.width / bars.size
+                bars.forEachIndexed { i, v -> drawRect(Rift.Cyan.copy(alpha = 0.25f), androidx.compose.ui.geometry.Offset(i * bw, size.height * (1 - v)), androidx.compose.ui.geometry.Size(bw * 0.7f, size.height * v)) }
+            }
+            val path = androidx.compose.ui.graphics.Path()
+            curve.forEachIndexed { i, g ->
+                val x = i * w; val y = size.height * (1 - g) * 0.9f + 2f
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            drawPath(path, Rift.Magenta, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()))
+        }
+        Text("Pink line = music level. Blue = your voice.", color = Rift.Muted, fontSize = 11.sp)
+    }
+    LabeledSlider(
+        "How much", -d.depthDb, -app.voicespace.audio.dsp.DuckSettings.MAX_DB..-app.voicespace.audio.dsp.DuckSettings.MIN_DB,
+        { vm.setDuck(d.copy(depthDb = -it)) }, valueText = "${d.depthDb.toInt()} dB",
+    )
+    Text("How fast", color = Rift.Haze, fontSize = 13.sp)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        app.voicespace.audio.dsp.DuckSpeed.entries.forEach { sp ->
+            FilterChip(selected = d.speed == sp, onClick = { vm.setDuck(d.copy(speed = sp)) }, label = { Text(sp.label) })
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.Checkbox(checked = d.effects, onCheckedChange = { vm.setDuck(d.copy(effects = it)) })
+        Text("Duck sound effects too", color = Rift.Haze, fontSize = 13.sp)
+    }
+}
+
+/** 12 pads, 4 × 3. Long-press one to choose its sound. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun PadGrid(ui: RecordUi, vm: RecordViewModel, big: Boolean) {
+    var editing by remember { mutableStateOf<Int?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ui.pads.chunked(4).forEachIndexed { r, row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEachIndexed { c, key ->
+                    val index = r * 4 + c
+                    val snd = Sound.from(key)
+                    val hit = ui.padHit == key
+                    Column(
+                        Modifier.weight(1f).height(if (big) 64.dp else 72.dp).clip(RoundedCornerShape(14.dp))
+                            .background(if (hit) Brush.radialGradient(listOf(Rift.Cyan, Rift.Violet)) else Brush.linearGradient(listOf(Rift.Nebula, Rift.NebulaHigh)))
+                            .border(1.dp, if (hit) Rift.Cyan else Rift.Starlight.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
+                            .combinedClickable(onClick = { vm.firePad(key) }, onLongClick = { editing = index })
+                            .semantics { contentDescription = "${snd?.label ?: key} pad"; role = Role.Button },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(snd?.emoji ?: "🔊", fontSize = 22.sp)
+                        Text(snd?.label ?: key, color = Color.White, fontSize = 10.sp, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+    editing?.let { i ->
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text("Pad ${i + 1}") },
+            text = {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Sound.effects.forEach { snd ->
+                        FilterChip(selected = ui.pads.getOrNull(i) == snd.key, onClick = { vm.setPad(i, snd.key); editing = null },
+                            label = { Text("${snd.emoji} ${snd.label}") })
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { editing = null }) { Text("Done") } },
+        )
     }
 }
 

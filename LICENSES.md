@@ -32,6 +32,11 @@ regenerate them byte-for-byte (fixed random seed).
 | `wind.flac` | background bed (loop) | original, synthesised (`wind()`) |
 | `synthwave.flac` | background bed (loop) | original, synthesised (`synthwave()`) |
 | `heartbeat.flac` | background bed (loop) | original, synthesised (`heartbeat()`) |
+| `airhorn.flac` | sound effect | original, synthesised (`airhorn()`) |
+| `cafe.flac` | ambience (loop) | original, synthesised (`cafe()`) |
+| `city.flac` | ambience (loop) | original, synthesised (`city()`) |
+| `fireplace.flac` | ambience (loop) | original, synthesised (`fireplace()`) |
+| `space_hum.flac` | ambience (loop) | original, synthesised (`space_hum()`) |
 
 Sounds people upload from their own phone are their responsibility: the app asks them to confirm
 they have the right to use them (see the upload screen).

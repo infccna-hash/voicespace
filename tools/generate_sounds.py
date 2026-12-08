@@ -11,6 +11,7 @@ Output: app/src/main/assets/sounds/<key>.flac, 48 kHz mono 16-bit. FLAC is lossl
 beds loop without the gap a lossy codec's padding would add.
 """
 import os
+import sys
 import subprocess
 import numpy as np
 
@@ -419,6 +420,88 @@ SOUNDS.update({
 })
 
 
+# ── Ambience beds and the airhorn (backlog: Scenes, Ambience lane). Appended so earlier files don't change.
+
+def cafe():
+    loop = 14.0
+    n = int(SR * loop)
+    x = bandpass_noise(n, 200, 2500) * 0.08                # room murmur
+    t = t_axis(loop)
+    x *= 0.8 + 0.2 * np.sin(2 * np.pi * 3 * t / loop)
+    for k in range(int(loop * 1.3)):                       # cups and spoons
+        tt = t_axis(0.12)
+        f = rng.uniform(2200, 5200)
+        clink = np.sin(2 * np.pi * f * tt) * np.exp(-tt * 45) * rng.uniform(0.05, 0.14)
+        place(x, clink, rng.uniform(0, loop - 0.2))
+    for k in range(int(loop * 0.6)):                       # distant voices (formant blobs)
+        d = rng.uniform(0.4, 1.2)
+        tt = t_axis(d)
+        f0 = rng.uniform(110, 220)
+        v = sum(np.sin(2 * np.pi * f0 * h * tt) / h for h in range(1, 8))
+        v = lowpass(v, 1200) * np.sin(np.pi * tt / d) ** 2 * 0.02
+        place(x, v, rng.uniform(0, loop - d))
+    return rms_normalise(loop_wrap(np.concatenate([x, np.zeros(SR * 2)]), loop)[:n], -24)
+
+
+def city():
+    loop = 16.0
+    n = int(SR * loop)
+    t = t_axis(loop)
+    x = lowpass(bandpass_noise(n, 40, 900), 700) * 0.5      # traffic rumble
+    x *= 0.7 + 0.3 * np.sin(2 * np.pi * 2 * t / loop)
+    for k in range(3):                                     # passing cars
+        d = rng.uniform(3, 5)
+        tt = t_axis(d)
+        car = bandpass_noise(len(tt), 80, 1500) * np.sin(np.pi * tt / d) ** 3 * 0.6
+        place(x, car, rng.uniform(0, loop - d))
+    tt = t_axis(0.5)
+    horn = sum(np.sin(2 * np.pi * 420 * h * tt) / h for h in range(1, 6)) * np.sin(np.pi * tt / 0.5) * 0.04
+    place(x, horn, loop * 0.62)
+    return rms_normalise(loop_wrap(np.concatenate([x, np.zeros(SR * 6)]), loop)[:n], -24)
+
+
+def fireplace():
+    loop = 12.0
+    n = int(SR * loop)
+    t = t_axis(loop)
+    x = lowpass(bandpass_noise(n, 60, 1200), 900) * 0.4 * (0.8 + 0.2 * np.sin(2 * np.pi * 2 * t / loop))
+    for k in range(int(loop * 9)):                         # crackles
+        tt = t_axis(0.02)
+        c = bandpass_noise(len(tt), 1500, 8000) * np.exp(-tt * 300) * rng.uniform(0.1, 0.6)
+        place(x, c, rng.uniform(0, loop - 0.03))
+    return rms_normalise(x, -25)
+
+
+def space_hum():
+    loop = 16.0
+    t = t_axis(loop)
+    x = np.zeros_like(t)
+    for f, a in [(41.0, 0.5), (61.6, 0.3), (82.2, 0.2), (123.1, 0.08)]:
+        f = round(f * loop) / loop
+        x += a * np.sin(2 * np.pi * f * t + 0.3 * np.sin(2 * np.pi * t / loop))
+    x += bandpass_noise(len(t), 2000, 6000) * 0.01 * (0.5 + 0.5 * np.sin(2 * np.pi * 4 * t / loop))
+    return rms_normalise(x, -26)
+
+
+def airhorn():
+    seconds = 1.4
+    x = np.zeros(int(SR * seconds))
+    for start, d in [(0.0, 0.18), (0.24, 0.18), (0.48, 0.85)]:
+        tt = t_axis(d)
+        f = 440 * (1 + 0.02 * np.sin(2 * np.pi * 6 * tt))
+        ph = 2 * np.pi * np.cumsum(f) / SR
+        tone = sum(np.sin(h * ph) / h for h in range(1, 14)) + 0.6 * sum(np.sin(h * ph * 1.26) / h for h in range(1, 10))
+        env = np.minimum(1, tt / 0.01) * np.minimum(1, (d - tt) / 0.04)
+        place(x, np.tanh(tone * 0.8) * env, start)
+    return peak_normalise(fade_out(x))
+
+
+SOUNDS.update({
+    "airhorn": airhorn,
+    "cafe": cafe, "city": city, "fireplace": fireplace, "space_hum": space_hum,
+})
+
+
 def write_flac(name, x):
     pcm = (np.clip(x, -1, 1) * 32767).astype("<i2").tobytes()
     path = os.path.join(OUT, f"{name}.flac")
@@ -432,6 +515,10 @@ def write_flac(name, x):
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
+    only = set(sys.argv[1:])
     for key, make in SOUNDS.items():
-        p = write_flac(key, make())
+        out = make()  # always run, so the random stream stays the same for every file
+        if only and key not in only:
+            continue
+        p = write_flac(key, out)
         print(f"{key:10s} {os.path.getsize(p) / 1024:7.1f} KB")

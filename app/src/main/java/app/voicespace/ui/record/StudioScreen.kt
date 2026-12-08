@@ -159,6 +159,10 @@ internal fun StudioScreen(ui: RecordUi, vm: RecordViewModel, onClose: () -> Unit
                         onLevel = vm::setBedVolume, enabled = a.bed != null,
                     )
                     ChannelStrip(
+                        Channel.AMBIENCE, a.ambience?.let { Sound.from(it.soundKey)?.label } ?: "None chosen", a.ambience?.volume ?: 0f, Rift.Starlight, a, vm, Modifier.weight(1f),
+                        onLevel = vm::setAmbienceVolume, enabled = a.ambience != null,
+                    )
+                    ChannelStrip(
                         Channel.EFFECTS, if (a.sounds.isEmpty()) "None added" else "${a.sounds.size} sound${if (a.sounds.size == 1) "" else "s"}",
                         a.mix.effects, Rift.Magenta, a, vm, Modifier.weight(1f),
                         onLevel = vm::setEffectsLevel, enabled = a.sounds.isNotEmpty(),
@@ -169,6 +173,12 @@ internal fun StudioScreen(ui: RecordUi, vm: RecordViewModel, onClose: () -> Unit
                         "Solo is on: you hear only ${it.label.lowercase()}. Solo is just for listening; your post gets the full mix.",
                         style = MaterialTheme.typography.bodySmall, color = Rift.Cyan,
                     )
+                }
+
+                // ── Punch
+                Panel("Punch") {
+                    Text("Evens out loud and quiet words so your voice sits forward, like radio.", style = MaterialTheme.typography.bodySmall, color = Rift.Muted)
+                    androidx.compose.material3.Slider(value = a.punch, onValueChange = vm::setPunch)
                 }
 
                 // ── Clean-up

@@ -49,6 +49,9 @@ import javax.inject.Inject
 
 /** Faders go a little above unity (about +3.5 dB). */
 const val MAX_FADER = 1.5f
+const val PAD_COUNT = 12
+private const val DUCK_POINTS = 120
+
 /** Sound key for the person's own background sound. */
 const val CUSTOM_BED = "custom_bed"
 /** Longest own background sound kept (it loops). */
@@ -89,7 +92,16 @@ data class RecordUi(
     val look: SoundLook = SoundLook.CLEAR,
     /** The result is looping in the preview. */
     val looping: Boolean = false,
+    /** The one-tap scene in use, if any (cleared when you swipe to another look). */
+    val scene: SoundScene? = null,
+    /** The 12 soundboard pads (sound keys). */
+    val pads: List<String> = emptyList(),
+    /** Ducking curve for display, 0..1 (1 = full music), or empty when there's no music. */
+    val duckCurve: List<Float> = emptyList(),
+    /** A pad was just hit (for a flash), with its key. */
+    val padHit: String? = null,
 ) {
+    val magic: Boolean get() = Magic.isOn(audio)
     val trimmedMs: Long get() = trimEndMs - trimStartMs
     val canPublish: Boolean
         get() = phase == RecordPhase.REVIEW && communityId != null && trimmedMs >= PostRepository.MIN_DURATION_MS &&
@@ -127,6 +139,12 @@ class RecordViewModel @Inject constructor(
             size > (if (_ui.value.trimmedMs > 30_000) 2 else 6)
     }
     private var prefetchJob: Job? = null
+    /** Placed sounds in raw-recording time, so trimming never loses or shifts them. */
+    private var rawSounds: List<SoundPlacement> = emptyList()
+    /** Pads hit while recording, in raw-recording time. */
+    private val livePads = mutableListOf<SoundPlacement>()
+    private val padPlayer = app.voicespace.audio.PadPlayer(context)
+    private val prefs = context.getSharedPreferences("studio", Context.MODE_PRIVATE)
 
     // Processing caches, keyed by what they depend on, so changing one setting only redoes
     // the stages after it. Clean-up is the slow stage and rarely changes.
@@ -141,6 +159,8 @@ class RecordViewModel @Inject constructor(
     private var renderJob: Job? = null
 
     init {
+        val saved = prefs.getString("pads", null)?.split(',')?.filter { Sound.from(it) != null }
+        _ui.update { it.copy(pads = (saved?.takeIf { p -> p.size == PAD_COUNT } ?: defaultPads())) }
         loadCommunities()
         viewModelScope.launch {
             recorder.live.collect { live -> _ui.update { it.copy(elapsedMs = live.elapsedMs, level = live.level) } }
@@ -170,6 +190,7 @@ class RecordViewModel @Inject constructor(
         if (_ui.value.phase == RecordPhase.RECORDING) return
         stopPreview()
         _ui.update { it.copy(phase = RecordPhase.RECORDING, error = null, elapsedMs = 0, level = 0f) }
+        livePads.clear()
         recordJob = viewModelScope.launch {
             safeCall { recorder.record(PostRepository.MAX_DURATION_MS) }
                 .onSuccess { samples -> onRecorded(samples) }
@@ -243,8 +264,12 @@ class RecordViewModel @Inject constructor(
         _ui.update {
             it.copy(phase = RecordPhase.REVIEW, clipMs = ms, waveform = bars, trimStartMs = 0, trimEndMs = ms, imported = imported,
                 look = SoundLook.CLEAR, style = SoundLook.CLEAR.style, palette = SoundLook.CLEAR.palette,
-                audio = it.audio.copy(sounds = emptyList()))
+                scene = null, audio = it.audio.copy(sounds = emptyList()))
         }
+        // Pads hit while recording become placed sounds (only for recordings, not uploads).
+        rawSounds = if (imported) emptyList() else livePads.filter { p -> p.atMs < ms }.sortedBy { it.atMs }
+        livePads.clear()
+        _ui.update { it.copy(audio = withSounds(it.audio, 0, ms)) }
         wantLoop = true
         _ui.update { it.copy(looping = true, previewPositionMs = 0, audio = SoundLook.CLEAR.apply(it.audio)) }
         render()
@@ -254,6 +279,7 @@ class RecordViewModel @Inject constructor(
         val clip = _ui.value.clipMs
         val start = startMs.coerceIn(0, clip)
         _ui.update { it.copy(trimStartMs = start, trimEndMs = endMs.coerceIn(start, clip)) }
+        _ui.update { it.copy(audio = withSounds(it.audio, it.trimStartMs, it.trimEndMs)) }
         render(debounceMs = 400) // trim drags fire often; wait until the finger settles
     }
 
@@ -281,11 +307,81 @@ class RecordViewModel @Inject constructor(
 
     /** Drops [sound] at the current preview position (or the start), so you can place it while listening. */
     fun addSound(sound: Sound) {
-        val at = _ui.value.previewPositionMs ?: 0L
-        updateAudio { it.copy(sounds = (it.sounds + SoundPlacement(sound.key, at)).sortedBy { s -> s.atMs }) }
+        val s = _ui.value
+        val at = s.trimStartMs + (livePositionMs() ?: s.previewPositionMs ?: 0L)
+        rawSounds = (rawSounds + SoundPlacement(sound.key, at)).sortedBy { it.atMs }
+        updateAudio { withSounds(it, s.trimStartMs, s.trimEndMs) }
     }
 
-    fun removeSound(index: Int) = updateAudio { it.copy(sounds = it.sounds.filterIndexed { i, _ -> i != index }) }
+    fun removeSound(index: Int) {
+        val s = _ui.value
+        val p = s.audio.sounds.getOrNull(index) ?: return
+        val i = rawSounds.indexOfFirst { it.soundKey == p.soundKey && it.atMs == p.atMs + s.trimStartMs }
+        if (i >= 0) rawSounds = rawSounds.filterIndexed { k, _ -> k != i }
+        updateAudio { withSounds(it, s.trimStartMs, s.trimEndMs) }
+    }
+
+    /** The placed sounds that fall inside the kept part, timed from its start. */
+    private fun withSounds(a: AudioSettings, trimStart: Long, trimEnd: Long) = a.copy(
+        sounds = rawSounds.filter { it.atMs in trimStart until trimEnd }.map { it.copy(atMs = it.atMs - trimStart) },
+    )
+
+    // ── soundboard pads
+
+    /** Tap a pad: while recording it's marked at that moment; while previewing it's dropped in where you are. */
+    fun firePad(key: String) {
+        val sound = Sound.from(key) ?: return
+        val s = _ui.value
+        when (s.phase) {
+            RecordPhase.RECORDING -> {
+                livePads += SoundPlacement(key, s.elapsedMs)
+                // Out loud it would leak into the mic; you hear it in the preview instead.
+                if (padPlayer.headphones) sounds.load(key)?.let { padPlayer.play(it) }
+            }
+            RecordPhase.REVIEW -> {
+                addSound(sound)
+                sounds.load(key)?.let { padPlayer.play(it) }
+            }
+            else -> sounds.load(key)?.let { padPlayer.play(it) }
+        }
+        _ui.update { it.copy(padHit = key) }
+        viewModelScope.launch { delay(180); _ui.update { if (it.padHit == key) it.copy(padHit = null) else it } }
+    }
+
+    fun setPad(index: Int, key: String) {
+        val pads = _ui.value.pads.toMutableList()
+        if (index !in pads.indices || Sound.from(key) == null) return
+        pads[index] = key
+        _ui.update { it.copy(pads = pads) }
+        prefs.edit().putString("pads", pads.joinToString(",")).apply()
+    }
+
+    val padsWithHeadphones: Boolean get() = padPlayer.headphones
+
+    private fun defaultPads(): List<String> =
+        (Sound.effects.filter { it != Sound.TADA } + Sound.effects).map { it.key }.distinct().take(PAD_COUNT)
+
+    // ── magic, scenes, ambience, ducking, punch
+
+    fun toggleMagic() = updateAudio { a -> if (Magic.isOn(a)) a.copy(punch = 0f) else Magic.apply(a) }
+
+    fun applyScene(scene: SoundScene?) {
+        if (scene == null) { _ui.update { it.copy(scene = null) }; return }
+        // Its pads go first on the soundboard (for this session only).
+        val pads = (scene.pads.map { it.key } + _ui.value.pads).distinct().take(PAD_COUNT)
+        _ui.update { it.copy(scene = scene, look = scene.look, style = scene.style, palette = scene.palette, pads = pads) }
+        updateAudio(debounceMs = 0) { scene.apply(it) }
+    }
+
+    fun setAmbience(sound: Sound?) = updateAudio { a -> a.copy(ambience = sound?.let { BedSettings(it.key, a.ambience?.volume ?: 0.2f) }) }
+
+    fun setAmbienceVolume(volume: Float) = updateAudio(debounceMs = 250) { a ->
+        a.copy(ambience = a.ambience?.copy(volume = volume.coerceIn(0f, MAX_FADER)))
+    }
+
+    fun setDuck(duck: app.voicespace.audio.dsp.DuckSettings) = updateAudio(debounceMs = 200) { it.copy(duck = duck) }
+
+    fun setPunch(amount: Float) = updateAudio(debounceMs = 250) { it.copy(punch = amount.coerceIn(0f, 1f)) }
 
     fun setBed(sound: Sound?) = updateAudio { a ->
         a.copy(bed = sound?.let { BedSettings(it.key, a.bed?.volume ?: 0.25f) })
@@ -363,7 +459,16 @@ class RecordViewModel @Inject constructor(
     private suspend fun onRendered(out: FloatArray, trim: Trim, settings: AudioSettings) {
         synchronized(finished) { finished[trim to settings] = out }
         val (env, pcmOut) = withContext(Dispatchers.Default) { AudioMath.visualEnvelope(out) to VoiceProcessor.toShort(out) }
-        _ui.update { it.copy(rendering = false, renderProgress = 1f, envelope = env) }
+        val curve = if (settings.bed == null && settings.ambience == null) emptyList() else withContext(Dispatchers.Default) {
+            // From the voice alone (the cleaned recording), never the mix: music isn't speech.
+            val voice = cleanedCache?.takeIf { it.first.trim == trim }?.second ?: FloatArray(0)
+            val c = app.voicespace.audio.dsp.Ducking.curve(voice, settings.duck)
+            if (c.isEmpty()) emptyList() else List(DUCK_POINTS) { i ->
+                val from = i * c.size / DUCK_POINTS; val to = maxOf(from + 1, (i + 1) * c.size / DUCK_POINTS).coerceAtMost(c.size)
+                var m = 1f; for (k in from until to) m = minOf(m, c[k]); m
+            }
+        }
+        _ui.update { it.copy(rendering = false, renderProgress = 1f, envelope = env, duckCurve = curve) }
         loop.setClip(pcmOut)
         if (wantLoop && !loop.isPlaying) startLoop()
         prefetchNeighbours(trim)
@@ -395,7 +500,8 @@ class RecordViewModel @Inject constructor(
 
     fun selectLook(look: SoundLook) {
         if (look == _ui.value.look && _ui.value.phase == RecordPhase.REVIEW && rendered != null) return
-        _ui.update { it.copy(look = look, style = look.style, palette = look.palette) }
+        if (_ui.value.scene?.lockLook == true) return
+        _ui.update { it.copy(look = look, style = look.style, palette = look.palette, scene = null) }
         updateAudio(debounceMs = 0) { look.apply(it) }
     }
 
