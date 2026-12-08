@@ -16,11 +16,11 @@ Each feature has three marks:
 
 | Part | Rows | Built | Auto-tested | On phone |
 |---|---|---|---|---|
-| §2 Features | 153 | ✅ 89 · 🟡 15 · ⏳ 49 | 58 of 153 | 11 of 153 |
+| §2 Features | 153 | ✅ 89 · 🟡 15 · ⏳ 49 | 59 of 153 | 11 of 153 |
 | §5 Database additions | 10 | ✅ 0 · 🟡 2 · ⏳ 8 | 0 of 10 | — |
 | §10 Backlog | 10 | ✅ 1 · 🟡 2 · ⏳ 7 | 1 of 10 | 0 of 10 |
 
-Automatic tests today: **88 app tests**, **80 database checks** and the **For You quality test**
+Automatic tests today: **95 app tests**, **80 database checks** and the **For You quality test**
 (3 checks with pretend listeners), all passing.
 
 **Confirmed on your phone so far:** signing in; recording and posting a short post; swiping
@@ -56,6 +56,17 @@ Built today, not confirmed on the phone yet:
     "You're offline", not the sign-in screen.
 15. **Music intro**: with music on, the trim playhead, the pink music line and the Studio sound
     markers should line up with what you hear.
+16. **Your unfinished post comes back**: start a post (record or upload, pick a scene or music),
+    then lock the phone or leave the app for a long time, or force-stop it in Settings → Apps →
+    VoiceSpace. Open it again: the post should be back with "Your unfinished post is back, just
+    as you left it." After posting or pressing Retake, it should not come back.
+17. **Pads while recording without headphones**: no sound and no vibration (the mic would catch
+    them), but the pad flashes, an "N pads added" count appears, and a line explains you'll hear
+    them on playback. With headphones you hear them and feel a small tick. Play it back: the
+    pads should be where you tapped.
+18. **The look's name and icon** at the top of the swipe row sit in the middle of the screen.
+19. **While recording or posting**: the bottom menu is hidden, and Back does nothing while a
+    post is uploading.
 
 ## Where the code and the spec's marks differ
 
@@ -143,7 +154,7 @@ Built today, not confirmed on the phone yet:
 | Timeline: zoom, drag, split, delete, fades, several takes | 🟡 | ⏳ | ⏳ | View-only timeline: clip shape, playhead, placed sounds (tap to remove), music line |
 | Unlimited undo / redo | 🟡 | ⏳ | ⏳ | Undo up to 50 steps (posting screen and Studio), one step per control; no redo |
 | Master always on: -16 LUFS loudness + true-peak limiter | 🟡 | ✅ | ⏳ | The -1 dB peak limiter is always on; levelling can be switched off ("Even out the volume") |
-| Non-destructive project; live preview; Publish renders the .m4a | 🟡 | ⏳ | ⏳ | Live preview and render work; settings live in memory only (no saved project file, no drafts) |
+| Non-destructive project; live preview; Publish renders the .m4a | 🟡 | ⏳ | ⏳ | Live preview and render work; an unfinished post is kept as a private draft (its choices in a small JSON file, plus the voice), one at a time; no lanes, clips or automation |
 
 #### 2.5.2 Auto-ducking ("radio" behaviour)
 
@@ -205,7 +216,7 @@ Built today, not confirmed on the phone yet:
 |---|---|---|---|---|
 | Sound effects made by the app's own generator | ✅ | ⏳ | ⏳ | 13 (spec says 12) |
 | Soundboard: 12-pad grid | ✅ | ⏳ | ✅ | The Pads sheet opening was checked |
-| Tap pads while recording; they land where you hit them | ✅ | ⏳ | ⏳ | Heard live only with headphones |
+| Tap pads while recording; they land where you hit them | ✅ | ⏳ | ⏳ | Heard live only with headphones. Without them: no sound or vibration (the mic would catch it), but the pad flashes, an "N pads added" count shows and a line says they're heard on playback |
 | Tap pads while previewing to drop sounds in | ✅ | ⏳ | ⏳ | A tap during the music intro or outro lands at the nearest end of your voice. Mixing at the right moment is tested; the pad taps aren't |
 | Choose which sounds sit on your pads; kept after each post | ✅ | ⏳ | ⏳ | Long-press a pad; kept after posting. A scene's own pads are never saved into your soundboard |
 | Ambience: Rain, Café, City, Forest wind, Ocean, Fireplace, Night crickets, Space hum | ✅ | ✅ | ⏳ | Looped and ducked |
@@ -223,7 +234,7 @@ Built today, not confirmed on the phone yet:
 
 | Feature | Built | Auto-tested | On phone | Notes |
 |---|---|---|---|---|
-| Raw recording stays on the phone while editing; gone after posting or discarding | ✅ | ⏳ | ⏳ | Kept in memory only, never written to disk |
+| Raw recording stays on the phone while editing; gone after posting or discarding | ✅ | ✅ | ⏳ | In memory, plus a private draft file so the post survives Android closing the app (never backed up). Deleted when the post is uploaded, on Retake, sign-out or account deletion, and after 3 days; another account's draft is deleted unseen. Old or other people's drafts are also deleted when the app starts. Tests cover the draft's rules, not that posting deletes it |
 | Only the finished mix is uploaded; no raw file in storage, cache or logs | ✅ | ⏳ | ⏳ | The upload file is the finished mix, deleted right after |
 | Anonymous can't be removed by a later edit | ⏳ | ⏳ | ⏳ | There's no "edit a post" yet, so the rule isn't needed yet |
 | Anonymous works on uploaded files exactly as on recordings | ✅ | ⏳ | ⏳ | Same pipeline |
@@ -392,6 +403,10 @@ Built today, not confirmed on the phone yet:
 | "Mixing…" sign while the sound is reworked | ✅ | ⏳ | ⏳ |
 | Coming back from another app (or the hourly login renewal) no longer restarts the app and loses an unfinished recording | ✅ | ⏳ | ⏳ |
 | Reopening offline with an expired login shows "You're offline" instead of the sign-in screen | ✅ | ⏳ | ⏳ |
+| Your unfinished post survives Android closing the app (private draft on the phone) | ✅ | ✅ | ⏳ |
+| The bottom menu is hidden while recording, so a recording can't be left running in another tab | ✅ | ⏳ | ⏳ |
+| Back does nothing while a post is uploading (leaving would cancel it halfway) | ✅ | ⏳ | ⏳ |
+| The look's name and icon are truly centred at the top of the swipe row | ✅ | ⏳ | ⏳ |
 | Posting with Solo on keeps your chosen voice (it could post the voice without the Anonymous disguise) | ✅ | ⏳ | ⏳ |
 | One fewer full-length copy when mixing, none for the ducking display; one more out-of-memory case caught; a mix you've swiped past stops early | ✅ | ✅ | ⏳ |
 | Trim playhead and Studio sound markers line up when the music has an intro | ✅ | ⏳ | ⏳ |

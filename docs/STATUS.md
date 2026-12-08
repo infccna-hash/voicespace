@@ -4,7 +4,7 @@
 
 All the code is on GitHub (`infccna-hash/voicespace`). The latest phone app is `~/VoiceSpace.apk`.
 
-Automated checks: the app builds, and the 88 app tests, 80 database checks and the For You quality
+Automated checks: the app builds, and the 95 app tests, 80 database checks and the For You quality
 test pass.
 
 Checked on your phone so far: signing in, recording and posting a short post, swiping through the
@@ -53,7 +53,10 @@ What changed when: [`CHANGELOG.md`](CHANGELOG.md).
   on or off; the curve is drawn under your voice, in the posting screen and in the Studio.
   Ambience dips too, more gently.
 - **Soundboard**: 12 pads. Tap them while recording (they land where you hit them) or while
-  previewing. Long-press a pad to swap its sound.
+  previewing. Long-press a pad to swap its sound. While recording without headphones they're
+  silent and don't vibrate (so the mic doesn't catch them): the pad flashes, a count shows how
+  many you've added, and you hear them when you play it back. The bottom menu is hidden while
+  recording, and Back does nothing while a post uploads
 - **Ambience** lane: Rain, Café, City, Night crickets, Ocean, Fireplace, Forest wind, Space hum
 - **Studio** (sections open one at a time; music is chosen only under Music):
   - mixing table: voice, music, ambience and effects faders, with Mute and Solo
@@ -64,6 +67,10 @@ What changed when: [`CHANGELOG.md`](CHANGELOG.md).
 - **Sound library:** 13 effects, 6 music beds (by mood) and 8 ambiences, all made by the app's own sound
   generator (no copyright issues). You can also upload your own background sound.
 - Then: title, pick a community, post
+- **Drafts survive the app being closed**: if Android closes the app while you're editing (screen
+  off, another app), your unfinished post comes back as you left it. The draft stays private on
+  the phone (never backed up) and is deleted when you post, press Retake, sign out or delete
+  your account, or after 3 days
 
 ### 5. Listening
 - Full-screen swipe feed (like Reels) with visuals that move with the voice

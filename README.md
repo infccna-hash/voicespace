@@ -31,7 +31,7 @@ app/                         Android app (Kotlin, Jetpack Compose, Hilt, MVVM)
                              communities, profile, settings, social, chat, legal, visual…)
   src/main/assets/sounds/    27 bundled sounds (made by tools/generate_sounds.py)
   src/main/assets/legal/     Draft privacy policy, terms and community guidelines
-  src/test/                  App unit tests (88)
+  src/test/                  App unit tests (95)
 supabase/
   migrations/                SQL schema, security rules, functions, storage buckets (14 files)
   all_in_one.sql             All migrations + seed in one file, for the Supabase SQL editor
@@ -124,8 +124,10 @@ When a new migration is added, apply it to the container with the same command, 
 
 ## Design decisions
 
-- **Sound is processed on the phone.** The raw recording stays in memory only; just the finished
-  mix is encoded (AAC, 48 kHz mono, 64 kbps) and uploaded. See `docs/ARCHITECTURE.md`.
+- **Sound is processed on the phone.** The raw recording never leaves the phone; just the finished
+  mix is encoded (AAC, 48 kHz mono, 64 kbps) and uploaded. While you edit, a private draft is kept
+  on the phone (never backed up) so Android closing the app doesn't lose your post; it's deleted
+  when you post, press Retake, sign out, or after 3 days. See `docs/ARCHITECTURE.md`.
 - **Age gate**: neutral wording, no hint of the cut-off. The birth date is checked on the device and again by the `confirm_age()` RPC; only `birth_year_verified = true` is stored. A failed check is remembered on the device as a boolean so the person can't retry with another date. If someone signs in with Google first and then fails the gate, their just-created account is deleted.
 - **Profiles are created by a trigger** on `auth.users`. Clients can only update `handle`, `avatar_url`, `bio` and `onboarding_completed` (column-level grants); the age flag can only be set through the RPC.
 - **Privileged actions go through `SECURITY DEFINER` functions** that check `auth.uid()` themselves: banning, role changes, moderating content, starting conversations, marking messages played.

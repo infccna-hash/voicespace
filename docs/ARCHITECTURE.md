@@ -45,9 +45,11 @@ All under `app/src/main/java/app/voicespace/`.
    communities, Ready, or Error.
 2. `SessionManager` only reacts to **who** is signed in. Login token renewals (when the app comes
    back to the front, and about every hour) are ignored, so they no longer rebuild the app or
-   lose an unfinished recording. A renewal that fails while offline still counts as the person
-   who was signed in; if the app opens offline with an expired login and nobody signed in yet
-   this run, it shows "You're offline" rather than the sign-in screen. If the profile is
+   lose an unfinished recording. Signing out (or the account being deleted) also deletes any
+   unfinished post's draft (§3.7), and whenever someone is signed in (app start or sign-in) an
+   old or other account's draft is dropped. A renewal that fails while offline still counts as
+   the person who was signed in; if the app opens offline with an expired login and nobody
+   signed in yet this run, it shows "You're offline" rather than the sign-in screen. If the profile is
    missing, it asks the auth server whether the account still exists and signs out locally if
    not.
 3. Before Ready, `OnboardingFlow` runs (welcome, age gate, sign in, handle and avatar, pick
@@ -62,15 +64,15 @@ All under `app/src/main/java/app/voicespace/`.
 
 ### 3.1 Getting the sound in
 
-- `VoiceRecorder` records 16-bit mono PCM at 48 kHz **into memory only** (never to disk), up to the
-  limit it's given (posts 2 min, comments and chat messages 60 s), and reports the live level.
+- `VoiceRecorder` records 16-bit mono PCM at 48 kHz **into memory** (it writes nothing itself; the
+  posting screen's draft is separate, §3.7), up to the limit it's given (posts 2 min, comments and chat messages 60 s), and reports the live level.
 - `AudioDecoder` turns a picked file (MP3, M4A, WAV, OGG, FLAC; any rate, mono or stereo) into
   48 kHz mono float samples, decoding only the first part it needs (2 minutes for a post or a
   background). Bundled sounds go through the same decoder.
 - `ui/record/AudioPicker` asks once per screen "Only sounds you may share" before opening the
   file picker. Nothing about that answer is stored.
 - `RecordViewModel` keeps the raw recording as `pcm` in memory and drops it after posting or
-  discarding.
+  discarding. A private copy is also kept on the phone as a draft while you edit (§3.7).
 
 ### 3.2 What the person chooses: `AudioSettings`
 
@@ -181,6 +183,34 @@ intro or outro lands at the nearest end of the voice.
 Voice **comments and chat messages** take a shorter path (`ui/social/VoiceClips.kt`): the default
 clean-up (no effects), then AAC, then upload.
 
+### 3.7 The draft on the phone: `DraftStore`
+
+Android may close the app while it's in the background (screen off, another app, the file
+picker). `ui/record/DraftStore.kt` keeps the unfinished post so it comes back as you left it.
+
+1. **Where**: `noBackupFilesDir/draft/`, private to the app. That folder is never backed up, and
+   backups are switched off in the manifest too. Files: `voice.pcm` (the whole raw voice,
+   16-bit; the trim is saved with the choices), `music.pcm` (your own background song, 16-bit,
+   if you picked one) and `state.json` (every choice: trim, scene, look, visual, sound settings
+   including music, ambience and ducking, placed sounds, title, community, plus the account id
+   and when it was saved). Sound files are written in 64 KB pieces through a temporary file, so
+   no second full copy is held in memory.
+2. **When it's written**: the voice, any song and the first choices as soon as a recording or
+   upload is ready; your song and the choices again when you pick a song; the choices whenever
+   the app goes to the background and just before posting.
+3. **When it's brought back**: when the posting screen opens and finds a draft for the signed-in
+   account, unless a new recording or upload got there first. It says "Your unfinished post is
+   back, just as you left it."
+4. **When it's deleted**: right after the upload succeeds (before anything else), on Retake, when
+   you sign out or your account is deleted (`SessionManager`), when it's older than 3 days, and
+   when it belongs to another account (deleted, never shown). Those last two are also checked
+   at app start: `SessionManager` calls `DraftStore.dropIfStale`, which reads only the small
+   state file. Spec §2.5.8 allows the raw recording on the device only while editing.
+5. **One queue**: every draft read, write and delete, app-wide, runs on `DraftStore.io` (one at
+   a time), so a save can't land after a delete. A recording that finishes after sign-out has
+   no owner and writes nothing.
+6. Tested by `DraftStoreTest` (7 tests).
+
 ## 4. Playback
 
 - **`PlaybackService`** (Media3 `MediaSessionService`) owns one ExoPlayer and its MediaSession, so
@@ -283,7 +313,8 @@ Rebuild the bundle after adding a migration (command in `CLAUDE.md`).
 | `app/src/test/.../domain/ValidationTest.kt` | Age gate, handle and community rules | 16 |
 | `app/src/test/.../domain/FormattersTest.kt` | Durations and "time ago" | 3 |
 | `app/src/test/.../ui/record/SoundChoiceTest.kt` | The swipe row, Pro sound, Scenes | 4 |
-| **App total** | | **88** |
+| `app/src/test/.../ui/record/DraftStoreTest.kt` | The draft: comes back exactly, another account's is deleted, clearing, old or future-dated drafts deleted, app-start clean-up, no state means no draft | 7 |
+| **App total** | | **95** |
 | `supabase/tests/01_rls_test.sql` | Database rules: profiles, age, communities, bans, posts, feeds, chat, deletion, effects, For You, view counts, chat list, moderation. Runs in one transaction and rolls back | **80 checks** |
 | `supabase/tests/02_for_you_quality.sql` | For You quality: two pretend listeners (calm and hype) take 6 rounds of 10 posts from 120, finishing what matches their taste and skipping the rest. Bar: at least 80% matches in rounds 4–6. Today: calm 50% then 100%, hype 0% then 100% from round 2 (it learns fast but shows no variety yet) | **3 checks** |
 

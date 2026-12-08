@@ -2,11 +2,44 @@
 
 Newest first. Built from the git history (times are commit times, Central European Time).
 Short commit ids are in brackets, for finding the details with `git show`. Items without an id
-were made after the last commit listed.
+aren't committed yet.
 
 ---
 
-## 8 December 2026, late morning to early afternoon (09:39 to about 14:00)
+## 8 December 2026, afternoon (after 14:02)
+
+Fixes for two things the owner ran into on the phone, plus a small layout fix.
+
+### Posting
+1. **Your unfinished post survives the app being closed.** The owner uploaded a file, turned the
+   screen off, came back and was asked to upload again: Android had closed the app in the
+   background. Now a private draft is kept on the phone: the voice, your own background song
+   and every choice (trim, scene, voice, music, ambience, ducking, placed sounds, title,
+   community, visual). When you come back it says "Your unfinished post is back, just as you
+   left it."
+2. The draft is private to the app and never backed up. It is deleted as soon as the post is
+   uploaded, when you press Retake, when you sign out or delete your account, and after 3 days.
+   It belongs to the account that made it: another account's draft is deleted, never shown.
+   Old or other people's drafts are deleted as soon as the app starts, without waiting for you
+   to open Record. All draft saving and deleting runs in one queue, and a recording that
+   finishes after you've signed out saves nothing.
+3. **Pads while recording**: they stay silent without headphones, so the microphone doesn't pick
+   them up (and without a vibration, since the mic could hear the buzz; with headphones you feel
+   a small tick). The pad flashes, an "N pads added" count appears, and a clearer line with a
+   headphones icon says they're silent while you record, added where you tap, and
+   heard when you play it back. With headphones you still hear them live.
+4. The look's icon and name at the top of the swipe row are now truly centred.
+5. The bottom menu is hidden while recording too, so a recording can't be left running in
+   another tab. Back does nothing while a post is uploading, since leaving would cancel it
+   halfway.
+6. New tests: 7 for the draft (it comes back exactly, another account's draft is deleted,
+   clearing removes everything, an old draft is deleted, a draft dated in the future is
+   deleted, app start drops only old or other people's drafts, no saved choices means no
+   draft).
+
+---
+
+## 8 December 2026, late morning to early afternoon (09:39 to 14:02)
 
 The posting screen was rebuilt TikTok-style, the "radio" sound features arrived, the first
 phone test led to a round of fixes, and a code review led to another.
@@ -54,8 +87,9 @@ phone test led to a round of fixes, and a code review led to another.
    plays again right after you upload your own (the preview used to stop). [afd1f45]
 10. New tests: 9 for ducking, Punch and the mix [225ebbf], intro/outro [afd1f45] and the
     swipe row [54fbf60]; later, 2 more (the ducking line matches the mix, and levelling into
-    the mix matches the normal levelling) and a database check for view counts.
-11. **For You quality test** (`supabase/tests/02_for_you_quality.sql`): two pretend listeners,
+    the mix matches the normal levelling) [dc86cbb] and a database check for view counts
+    [ca988bb].
+11. **For You quality test** (`supabase/tests/02_for_you_quality.sql`) [ca988bb]: two pretend listeners,
     one who likes calm posts and one who likes hype posts, each get 6 rounds of 10 posts and
     finish only what they like. Share of posts matching their taste per round: calm 50%, then
     100% in rounds 2–6; hype 0%, then 100% in rounds 2–6. The bar is at least 80% in rounds 4–6.
@@ -85,8 +119,11 @@ phone test led to a round of fixes, and a code review led to another.
    renewal, used to rebuild the whole app, drop you on For You and lose an unfinished recording.
    Token renewals are now ignored; only who is signed in counts. The posting screen also frees
    spare memory when you leave the app, and an open tool sheet survives the file picker.
+   [dc86cbb]
 
 ### Fixes from the code review
+All in [dc86cbb], except view counts [ca988bb].
+
 1. **Safety**: posting with Solo on could upload the voice without the Anonymous disguise. The
    voice is now rebuilt for exactly the settings being posted.
 2. **Login**: reopening the app offline with an expired login no longer shows the sign-in
@@ -116,7 +153,8 @@ phone test led to a round of fixes, and a code review led to another.
 1. Project status page (`docs/STATUS.md`) [0ef2e65], updated with the waiting list in the spec's
    order [de66c92].
 2. Spec v0.2 from the owner [18b0898].
-3. New: `docs/CHECKLIST.md`, `docs/CHANGELOG.md`, `docs/ARCHITECTURE.md` and `CLAUDE.md`.
+3. New: `docs/CHECKLIST.md`, `docs/CHANGELOG.md`, `docs/ARCHITECTURE.md`, `CLAUDE.md` and the
+   team's agent notes in `.claude/agents/` [deb1422].
 
 ---
 
