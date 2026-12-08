@@ -85,6 +85,10 @@ data class RecordUi(
     val imported: Boolean = false,
     /** Name of the person's own background sound, once they've picked one. */
     val customBedName: String? = null,
+    /** The swipe-through look currently applied. */
+    val look: SoundLook = SoundLook.CLEAR,
+    /** The result is looping in the preview. */
+    val looping: Boolean = false,
 ) {
     val trimmedMs: Long get() = trimEndMs - trimStartMs
     val canPublish: Boolean
@@ -100,6 +104,7 @@ class RecordViewModel @Inject constructor(
     private val posts: PostRepository,
     private val recorder: VoiceRecorder,
     private val sounds: SoundLibrary,
+    val player: app.voicespace.player.PlayerController,
 ) : ViewModel() {
     private val _ui = MutableStateFlow(RecordUi())
     val ui = _ui.asStateFlow()
@@ -111,6 +116,17 @@ class RecordViewModel @Inject constructor(
     @Volatile private var customBed: FloatArray? = null
     private val loadSound: (String) -> FloatArray? = { key -> if (key == CUSTOM_BED) customBed else sounds.load(key) }
     private var previewJob: Job? = null
+    /** Loops the processed clip; swapping looks crossfades in place. */
+    private val loop = app.voicespace.audio.LoopPlayer()
+    /** The person wants the loop playing (it starts again once the next render is ready). */
+    private var wantLoop = false
+    private var loopTicker: Job? = null
+    /** Finished mixes by settings, so swiping back to a look is instant. */
+    private val finished = object : LinkedHashMap<Pair<Trim, AudioSettings>, FloatArray>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<Trim, AudioSettings>, FloatArray>?) =
+            size > (if (_ui.value.trimmedMs > 30_000) 2 else 6)
+    }
+    private var prefetchJob: Job? = null
 
     // Processing caches, keyed by what they depend on, so changing one setting only redoes
     // the stages after it. Clean-up is the slow stage and rarely changes.
@@ -226,13 +242,15 @@ class RecordViewModel @Inject constructor(
         val bars = withContext(Dispatchers.Default) { AudioMath.waveform(samples, 120) }
         _ui.update {
             it.copy(phase = RecordPhase.REVIEW, clipMs = ms, waveform = bars, trimStartMs = 0, trimEndMs = ms, imported = imported,
+                look = SoundLook.CLEAR, style = SoundLook.CLEAR.style, palette = SoundLook.CLEAR.palette,
                 audio = it.audio.copy(sounds = emptyList()))
         }
+        wantLoop = true
+        _ui.update { it.copy(looping = true, previewPositionMs = 0, audio = SoundLook.CLEAR.apply(it.audio)) }
         render()
     }
 
     fun setTrim(startMs: Long, endMs: Long) {
-        stopPreview()
         val clip = _ui.value.clipMs
         val start = startMs.coerceIn(0, clip)
         _ui.update { it.copy(trimStartMs = start, trimEndMs = endMs.coerceIn(start, clip)) }
@@ -278,7 +296,6 @@ class RecordViewModel @Inject constructor(
     }
 
     private fun updateAudio(debounceMs: Long = 150, change: (AudioSettings) -> AudioSettings) {
-        stopPreview()
         _ui.update { it.copy(audio = change(it.audio)) }
         render(debounceMs)
     }
@@ -292,6 +309,7 @@ class RecordViewModel @Inject constructor(
 
     private fun clearCaches() {
         renderJob?.cancel(); rendered?.cancel(); rendered = null
+        prefetchJob?.cancel(); synchronized(finished) { finished.clear() }
         cleanedCache = null; colouredCache = null; shapedCache = null
     }
 
@@ -303,6 +321,11 @@ class RecordViewModel @Inject constructor(
         if (pcm.isEmpty()) return
         val trim = Trim(s.trimStartMs, s.trimEndMs)
         val settings = s.audio
+        synchronized(finished) { finished[trim to settings] }?.let { out ->
+            rendered = kotlinx.coroutines.CompletableDeferred(out)
+            renderJob = viewModelScope.launch { onRendered(out, trim, settings) }
+            return
+        }
         _ui.update { it.copy(rendering = true, renderProgress = 0f) }
         val deferred = viewModelScope.async(Dispatchers.Default) {
             delay(debounceMs)
@@ -328,16 +351,52 @@ class RecordViewModel @Inject constructor(
         rendered = deferred
         renderJob = viewModelScope.launch {
             safeCall { deferred.await() }
-                .onSuccess { out ->
-                    val env = withContext(Dispatchers.Default) { AudioMath.visualEnvelope(out) }
-                    _ui.update { it.copy(rendering = false, renderProgress = 1f, envelope = env) }
-                }
+                .onSuccess { out -> onRendered(out, trim, settings) }
                 .onFailure { e ->
                     if (e !is kotlinx.coroutines.CancellationException) {
                         _ui.update { it.copy(rendering = false, error = "Couldn't apply the effect: ${e.userMessage()}") }
                     }
                 }
         }
+    }
+
+    private suspend fun onRendered(out: FloatArray, trim: Trim, settings: AudioSettings) {
+        synchronized(finished) { finished[trim to settings] = out }
+        val (env, pcmOut) = withContext(Dispatchers.Default) { AudioMath.visualEnvelope(out) to VoiceProcessor.toShort(out) }
+        _ui.update { it.copy(rendering = false, renderProgress = 1f, envelope = env) }
+        loop.setClip(pcmOut)
+        if (wantLoop && !loop.isPlaying) startLoop()
+        prefetchNeighbours(trim)
+    }
+
+    /** Prepares the looks either side of the current one, so the next swipe sounds instantly. */
+    private fun prefetchNeighbours(trim: Trim) {
+        prefetchJob?.cancel()
+        val s = _ui.value
+        if (s.trimmedMs > 30_000 || s.phase != RecordPhase.REVIEW) return
+        val clean = cleanedCache ?: return
+        val looks = SoundLook.entries
+        val i = looks.indexOf(s.look)
+        val wanted = listOfNotNull(looks.getOrNull(i + 1), looks.getOrNull(i - 1), looks.getOrNull(i + 2))
+            .map { it.apply(s.audio) }
+            .filter { st -> synchronized(finished) { finished[trim to st] } == null }
+        if (wanted.isEmpty()) return
+        prefetchJob = viewModelScope.launch(Dispatchers.Default) {
+            for (st in wanted) {
+                if (clean.first.trim != trim || clean.first.noise != st.cleanUp.noise || clean.first.rumble != st.cleanUp.rumble) return@launch
+                val out = VoiceProcessor.finish(VoiceProcessor.space(VoiceProcessor.colour(clean.second, st), st.space), st, loadSound)
+                ensureActive()
+                synchronized(finished) { finished[trim to st] = out }
+            }
+        }
+    }
+
+    // ── sound looks (swipe)
+
+    fun selectLook(look: SoundLook) {
+        if (look == _ui.value.look && _ui.value.phase == RecordPhase.REVIEW && rendered != null) return
+        _ui.update { it.copy(look = look, style = look.style, palette = look.palette) }
+        updateAudio(debounceMs = 0) { look.apply(it) }
     }
 
     private suspend fun processed(): FloatArray = (rendered ?: error("Nothing recorded")).await()
@@ -357,22 +416,38 @@ class RecordViewModel @Inject constructor(
 
     // ── preview
 
+    /** Exact loop position for smooth visuals, or null when not playing. */
+    fun livePositionMs(): Long? = if (loop.isPlaying) loop.positionMs else null
+
     fun togglePreview() {
-        if (previewJob?.isActive == true) { stopPreview(); return }
-        _ui.update { it.copy(previewPositionMs = 0) }
-        previewJob = viewModelScope.launch {
-            safeCall {
-                val out = VoiceProcessor.toShort(processed())
-                PcmPreviewPlayer.play(out, onPosition = { pos -> _ui.update { it.copy(previewPositionMs = pos) } })
+        if (wantLoop) stopPreview() else { wantLoop = true; startLoop() }
+    }
+
+    private fun startLoop() {
+        wantLoop = true
+        if (loop.durationMs == 0L) { _ui.update { it.copy(looping = true, previewPositionMs = 0) }; return } // starts when ready
+        player.pause()
+        loop.play()
+        _ui.update { it.copy(looping = true) }
+        if (loopTicker?.isActive != true) loopTicker = viewModelScope.launch {
+            while (true) {
+                if (loop.isPlaying) _ui.update { it.copy(previewPositionMs = loop.positionMs) }
+                delay(33)
             }
-            _ui.update { it.copy(previewPositionMs = null) }
         }
     }
 
+    /** Pauses while the app is in the background; [resumeLoop] continues if it was playing. */
+    fun pauseLoop() { loop.pause() }
+    fun resumeLoop() { if (wantLoop && _ui.value.phase == RecordPhase.REVIEW) startLoop() }
+
     private fun stopPreview() {
+        wantLoop = false
         previewJob?.cancel()
         previewJob = null
-        _ui.update { it.copy(previewPositionMs = null) }
+        loop.pause()
+        loopTicker?.cancel()
+        _ui.update { it.copy(previewPositionMs = null, looping = false) }
     }
 
     /** Back to the start; the recording is thrown away. */
@@ -436,6 +511,7 @@ class RecordViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        loop.release()
         recorder.stop()
         pcm = ShortArray(0)
         clearCaches()

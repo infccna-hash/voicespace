@@ -4,90 +4,114 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.compose.foundation.systemGestureExclusion
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.InputChip
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import app.voicespace.audio.Sound
-import app.voicespace.audio.dsp.VoiceEffect
-import app.voicespace.ui.visual.VisualPalette
-import app.voicespace.ui.visual.VisualStyle
-import app.voicespace.ui.visual.VoiceVisual
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.UploadFile
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.voicespace.audio.Sound
 import app.voicespace.data.post.PostRepository
 import app.voicespace.domain.Formatters
+import app.voicespace.ui.common.CommunityIcon
 import app.voicespace.ui.common.LoadingBox
 import app.voicespace.ui.common.MessageBox
-import app.voicespace.ui.common.PrimaryButton
+import app.voicespace.ui.common.riftBackground
 import app.voicespace.ui.feed.Waveform
+import app.voicespace.ui.main.Chrome
+import app.voicespace.ui.theme.Rift
+import app.voicespace.ui.theme.Unbounded
+import app.voicespace.ui.visual.VisualPalette
+import app.voicespace.ui.visual.VisualStyle
+import app.voicespace.ui.visual.VoiceVisual
+import kotlinx.coroutines.flow.distinctUntilChanged
 
+/**
+ * Posting, TikTok-style: record (or upload) → swipe through sound looks, hearing each one on
+ * the loop as you land on it → Next → pick a community, add a title, post.
+ */
 @Composable
 fun RecordScreen(
     onPublished: (communityId: String) -> Unit,
@@ -96,278 +120,400 @@ fun RecordScreen(
     vm: RecordViewModel = hiltViewModel(),
 ) {
     val ui by vm.ui.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    var permissionDenied by remember { mutableStateOf(false) }
-    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        permissionDenied = !granted
-        if (granted) vm.startRecording()
+    var details by rememberSaveable { mutableStateOf(false) }
+    if (ui.phase == RecordPhase.READY) details = false
+
+    // Editing is full screen: the bottom bar steps aside.
+    val editing = ui.phase == RecordPhase.REVIEW || ui.phase == RecordPhase.PUBLISHING
+    DisposableEffect(editing) {
+        Chrome.hideBottomBar.value = editing
+        if (editing) vm.player.enterImmersive() // and the mini player
+        onDispose { Chrome.hideBottomBar.value = false; if (editing) vm.player.leaveImmersive() }
     }
-    val start = {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            vm.startRecording()
-        } else askMic.launch(Manifest.permission.RECORD_AUDIO)
+    // The loop pauses when the app goes to the background.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val obs = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_STOP) vm.pauseLoop() else if (e == Lifecycle.Event.ON_START) vm.resumeLoop()
+        }
+        lifecycle.addObserver(obs)
+        onDispose { lifecycle.removeObserver(obs); vm.pauseLoop() }
     }
 
-    // Going back with an unpublished recording asks first, so it isn't lost by accident.
     var confirmDiscard by remember { mutableStateOf(false) }
-    BackHandler(enabled = ui.phase == RecordPhase.REVIEW || ui.phase == RecordPhase.RECORDING) { confirmDiscard = true }
-    if (confirmDiscard) {
-        AlertDialog(
-            onDismissRequest = { confirmDiscard = false },
-            title = { Text("Discard this recording?") },
-            text = { Text("It hasn't been published and will be lost.") },
-            confirmButton = {
-                TextButton(onClick = { confirmDiscard = false; vm.stopRecording(); vm.discard(); onLeave() }) { Text("Discard") }
-            },
-            dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Keep editing") } },
-        )
+    BackHandler(enabled = ui.phase == RecordPhase.REVIEW || ui.phase == RecordPhase.RECORDING) {
+        if (details) details = false else confirmDiscard = true
     }
-
-    LaunchedEffect(ui.published) {
-        ui.published?.let { vm.clearPublished(); onPublished(it.communityId) }
-    }
+    if (confirmDiscard) AlertDialog(
+        onDismissRequest = { confirmDiscard = false },
+        title = { Text("Discard this recording?") },
+        text = { Text("It hasn't been posted and will be lost.") },
+        confirmButton = { TextButton(onClick = { confirmDiscard = false; vm.stopRecording(); vm.discard() }) { Text("Discard") } },
+        dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Keep editing") } },
+    )
+    LaunchedEffect(ui.published) { ui.published?.let { vm.clearPublished(); onPublished(it.communityId) } }
 
     when {
         !ui.communitiesLoaded -> LoadingBox()
         ui.communities.isEmpty() -> MessageBox(
             "Join a community first",
             "Voice posts go into a community. Join one you like, then come back to record.",
-            Icons.Outlined.Groups,
-            actionLabel = "Discover communities",
-            onAction = onDiscover,
+            Icons.Outlined.Groups, actionLabel = "Discover communities", onAction = onDiscover,
         )
-        else -> Column(
-            Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text("New voice post", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(16.dp))
-            CommunityPicker(ui, vm::selectCommunity, enabled = ui.phase != RecordPhase.PUBLISHING && ui.phase != RecordPhase.RECORDING)
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = ui.title,
-                onValueChange = vm::onTitle,
-                label = { Text("Title (optional)") },
-                supportingText = { Text("${ui.title.length} / ${PostRepository.TITLE_MAX}") },
-                singleLine = true,
-                enabled = ui.phase != RecordPhase.PUBLISHING,
-                modifier = Modifier.fillMaxWidth(),
+        ui.phase == RecordPhase.READY || ui.phase == RecordPhase.RECORDING -> CaptureScreen(ui, vm)
+        details || ui.phase == RecordPhase.PUBLISHING -> DetailsScreen(ui, vm, onBack = { details = false })
+        else -> LooksScreen(ui, vm, onNext = { details = true }, onClose = { confirmDiscard = true })
+    }
+}
+
+// ── 1. Capture ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun CaptureScreen(ui: RecordUi, vm: RecordViewModel) {
+    val context = LocalContext.current
+    var denied by remember { mutableStateOf(false) }
+    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> denied = !ok; if (ok) vm.startRecording() }
+    val start = {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) vm.startRecording()
+        else askMic.launch(Manifest.permission.RECORD_AUDIO)
+    }
+    val pickClip = rememberAudioPicker { uri, _ -> vm.importClip(uri) }
+    val recording = ui.phase == RecordPhase.RECORDING
+    val level by animateFloatAsState(if (recording) ui.level else 0f, label = "level")
+
+    Box(Modifier.fillMaxSize().riftBackground()) {
+        // The mic level drives the portal, so you can see it hearing you.
+        VoiceVisual(
+            style = VisualStyle.RIFT, palette = VisualPalette.DEFAULT,
+            levels = {
+                val l = if (recording) vm.ui.value.level.coerceIn(0f, 1f) else 0.12f
+                app.voicespace.audio.VisualEnvelope.Levels(l, l * 0.9f, l * 0.7f, l * 0.5f)
+            },
+            progress = { 0f }, waveform = emptyList(), modifier = Modifier.fillMaxSize(),
+        )
+        Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                if (recording) "Recording" else "New voice post",
+                fontFamily = Unbounded, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, color = Rift.Starlight,
             )
-            Spacer(Modifier.height(16.dp))
-
-            when (ui.phase) {
-                RecordPhase.READY, RecordPhase.RECORDING -> {
-                    RecorderPanel(ui, onStart = start, onStop = vm::stopRecording)
-                    if (ui.phase == RecordPhase.READY) {
-                        // Post a sound you already have: a voice memo, a sound you made, a podcast clip of yours.
-                        val pickClip = rememberAudioPicker { uri, _ -> vm.importClip(uri) }
-                        androidx.compose.material3.OutlinedButton(
-                            onClick = pickClip, enabled = !ui.importing,
-                            modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 20.dp),
-                        ) {
-                            Text(if (ui.importing) "Reading the sound…" else "📁  Upload a sound instead")
-                        }
-                        Text(
-                            "MP3, M4A, WAV, OGG or FLAC. Up to ${PostRepository.MAX_DURATION_MS / 60_000} minutes is used; you can trim it next.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                        )
-                    }
+            Spacer(Modifier.weight(1f))
+            Text(
+                Formatters.duration(ui.elapsedMs), fontSize = 44.sp, fontWeight = FontWeight.Light, color = Rift.Starlight,
+            )
+            Text("up to ${Formatters.duration(PostRepository.MAX_DURATION_MS)}", color = Rift.Muted)
+            Spacer(Modifier.height(28.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                SideButton(Icons.Outlined.UploadFile, if (ui.importing) "Reading…" else "Upload", enabled = !recording && !ui.importing, onClick = pickClip)
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(132.dp)) {
+                    Box(Modifier.size((96 + 36 * level).dp).clip(CircleShape).background(Rift.Magenta.copy(alpha = if (recording) 0.25f else 0f)))
+                    Box(
+                        Modifier.size(92.dp).clip(CircleShape)
+                            .background(if (recording) Brush.radialGradient(listOf(Rift.Magenta, Color(0xFFB0208F))) else Brush.radialGradient(listOf(Rift.Violet, Color(0xFF5A3FD6))))
+                            .border(3.dp, Rift.Cyan.copy(alpha = 0.7f), CircleShape)
+                            .clickable(onClick = if (recording) vm::stopRecording else start)
+                            .semantics { contentDescription = if (recording) "Stop recording" else "Start recording"; role = Role.Button },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(if (recording) Icons.Filled.Stop else Icons.Filled.Mic, null, tint = Rift.Starlight, modifier = Modifier.size(42.dp)) }
                 }
-                RecordPhase.REVIEW, RecordPhase.PUBLISHING -> ReviewPanel(ui, vm)
+                Spacer(Modifier.size(64.dp))
             }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                if (recording) "Tap to stop" else "Tap to record, or upload a sound you have",
+                color = Rift.Haze, textAlign = TextAlign.Center,
+            )
+            if (denied) Text(
+                "VoiceSpace needs the microphone to record. Allow it in Settings → Apps → VoiceSpace → Permissions.",
+                color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp),
+            )
+            ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp)) }
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+}
 
-            if (permissionDenied) {
-                Text(
-                    "VoiceSpace needs the microphone to record. You can allow it in your phone's Settings → Apps → VoiceSpace → Permissions.",
-                    color = MaterialTheme.colorScheme.error,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 12.dp),
+@Composable
+private fun SideButton(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Column(
+        Modifier.clip(RoundedCornerShape(16.dp)).clickable(enabled = enabled, onClick = onClick).padding(8.dp)
+            .semantics { role = Role.Button },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)).border(1.dp, Rift.Starlight.copy(alpha = 0.2f), CircleShape),
+            contentAlignment = Alignment.Center) { Icon(icon, null, tint = if (enabled) Color.White else Rift.Muted) }
+        Text(label, color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+    }
+}
+
+// ── 2. Looks: swipe and hear it live ──────────────────────────────────────────────────────
+
+private enum class Tool { BACKGROUND, EFFECTS, COLOURS, TRIM }
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LooksScreen(ui: RecordUi, vm: RecordViewModel, onNext: () -> Unit, onClose: () -> Unit) {
+    val looks = SoundLook.entries
+    val pager = rememberPagerState(initialPage = ui.look.ordinal) { looks.size }
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.settledPage }.distinctUntilChanged().collect { vm.selectLook(looks[it]) }
+    }
+    var tool by remember { mutableStateOf<Tool?>(null) }
+    var studio by rememberSaveable { mutableStateOf(false) }
+    if (studio) StudioScreen(ui, vm, onClose = { studio = false })
+
+    Box(Modifier.fillMaxSize().background(Rift.Void)) {
+        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
+            val look = looks[page]
+            val current = page == pager.settledPage
+            // While you swipe, every page moves; the one you land on moves with your real sound.
+            val style = if (current) ui.style else look.style
+            val palette = if (current) ui.palette else look.palette
+            Box(
+                Modifier.fillMaxSize().clickable(
+                    interactionSource = remember { MutableInteractionSource() }, indication = null,
+                    onClickLabel = if (ui.looping) "Pause" else "Play",
+                ) { vm.togglePreview() },
+            ) {
+                VoiceVisual(
+                    style = style, palette = palette,
+                    levels = {
+                        val pos = vm.livePositionMs()
+                        val env = vm.ui.value.envelope
+                        if (current && pos != null && env != null) env.at(pos) else demoLevels()
+                    },
+                    progress = {
+                        val pos = vm.livePositionMs() ?: 0
+                        pos.toFloat() / vm.ui.value.trimmedMs.coerceAtLeast(1)
+                    },
+                    waveform = ui.waveform, modifier = Modifier.fillMaxSize(),
                 )
+                Column(
+                    Modifier.align(Alignment.TopCenter).padding(top = 64.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(look.emoji, fontSize = 40.sp)
+                    Text(look.label, fontFamily = Unbounded, fontWeight = FontWeight.SemiBold, fontSize = 24.sp, color = Color.White)
+                    Text(look.line, color = Color.White.copy(alpha = 0.75f), fontSize = 14.sp)
+                }
             }
-            ui.error?.let {
-                Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp))
+        }
+
+        // Top: close, page dots, "tuning" while the new sound is prepared.
+        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Discard", tint = Color.White) }
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center) {
+                looks.indices.forEach { i ->
+                    Box(Modifier.padding(2.dp).size(if (i == pager.currentPage) 8.dp else 5.dp).clip(CircleShape)
+                        .background(if (i == pager.currentPage) Rift.Cyan else Color.White.copy(alpha = 0.4f)))
+                }
+            }
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                if (ui.rendering) CircularProgressIndicator(Modifier.size(20.dp), color = Rift.Cyan, strokeWidth = 2.dp)
+            }
+        }
+
+        if (!ui.looping) Box(
+            Modifier.align(Alignment.Center).size(84.dp).background(Color.Black.copy(alpha = 0.35f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(52.dp)) }
+
+        // Right: tools.
+        Column(
+            Modifier.align(Alignment.CenterEnd).padding(end = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            SideButton(Icons.Outlined.LibraryMusic, "Music") { tool = Tool.BACKGROUND }
+            SideButton(Icons.Outlined.AutoAwesome, "Effects") { tool = Tool.EFFECTS }
+            SideButton(Icons.Outlined.Palette, "Colours") { tool = Tool.COLOURS }
+            SideButton(Icons.Outlined.ContentCut, "Trim") { tool = Tool.TRIM }
+            SideButton(Icons.Outlined.Tune, "Studio") { studio = true }
+        }
+
+        // Bottom: where you are in the loop, retake, next.
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(16.dp)) {
+            Text("Swipe ← → to change the sound", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp,
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp))
+            LinearProgressIndicator(
+                progress = { ((ui.previewPositionMs ?: 0).toFloat() / ui.trimmedMs.coerceAtLeast(1)).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
+                color = Rift.Cyan, trackColor = Color.White.copy(alpha = 0.2f), drawStopIndicator = {},
+            )
+            ui.error?.let { Text(it, color = Color(0xFFFFB4AB), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp)) }
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = vm::discard) {
+                    Icon(Icons.Outlined.Refresh, null, tint = Color.White); Text("  Retake", color = Color.White)
+                }
+                Spacer(Modifier.weight(1f))
+                Box(
+                    Modifier.clip(RoundedCornerShape(28.dp))
+                        .background(Brush.horizontalGradient(listOf(Rift.Violet, Rift.Magenta)))
+                        .clickable(enabled = ui.trimmedMs >= PostRepository.MIN_DURATION_MS, onClick = onNext)
+                        .padding(horizontal = 32.dp, vertical = 14.dp)
+                        .semantics { role = Role.Button },
+                ) { Text("Next", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp) }
             }
         }
     }
+
+    tool?.let { t -> ToolSheet(t, ui, vm, onDismiss = { tool = null }) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CommunityPicker(ui: RecordUi, onSelect: (String) -> Unit, enabled: Boolean) {
-    var open by remember { mutableStateOf(false) }
-    val selected = ui.communities.firstOrNull { it.id == ui.communityId }
-    ExposedDropdownMenuBox(expanded = open, onExpandedChange = { if (enabled) open = it }) {
-        OutlinedTextField(
-            value = selected?.name ?: "",
-            onValueChange = {},
-            readOnly = true,
-            enabled = enabled,
-            label = { Text("Post to") },
-            placeholder = { Text("Choose a community") },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
-            modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled),
-        )
-        ExposedDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            ui.communities.forEach { c ->
-                DropdownMenuItem(text = { Text(c.name) }, onClick = { onSelect(c.id); open = false })
+private fun ToolSheet(tool: Tool, ui: RecordUi, vm: RecordViewModel, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Rift.Deep) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 20.dp)) {
+            when (tool) {
+                Tool.BACKGROUND -> {
+                    SheetTitle("Background music", "Plays under your voice. You hear it right away.")
+                    val pickBed = rememberAudioPicker { uri, name -> vm.importBed(uri, name) }
+                    val key = ui.audio.bed?.soundKey
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FilterChip(selected = key == null, onClick = { vm.setBed(null) }, label = { Text("None") })
+                        Sound.beds.forEach { b -> FilterChip(selected = key == b.key, onClick = { vm.setBed(b) }, label = { Text("${b.emoji} ${b.label}") }) }
+                        ui.customBedName?.let { n -> FilterChip(selected = key == CUSTOM_BED, onClick = vm::useCustomBed, label = { Text("🎵 $n") }) }
+                        AssistChip(onClick = pickBed, enabled = !ui.importing, label = { Text(if (ui.importing) "Loading…" else "📁 From my phone") })
+                    }
+                    if (ui.audio.bed != null) {
+                        Text("Volume", color = Rift.Haze, modifier = Modifier.padding(top = 12.dp))
+                        androidx.compose.material3.Slider(
+                            value = ui.audio.bed.volume, onValueChange = vm::setBedVolume, valueRange = 0f..MAX_FADER,
+                        )
+                    }
+                }
+                Tool.EFFECTS -> {
+                    SheetTitle("Sound effects", "Tap while it plays to drop one in at that moment.")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Sound.effects.forEach { snd -> AssistChip(onClick = { vm.addSound(snd) }, label = { Text("${snd.emoji} ${snd.label}") }) }
+                    }
+                    if (ui.audio.sounds.isNotEmpty()) {
+                        Text("Added (tap to remove)", color = Rift.Haze, modifier = Modifier.padding(top = 12.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ui.audio.sounds.forEachIndexed { i, p ->
+                                val snd = Sound.from(p.soundKey)
+                                AssistChip(onClick = { vm.removeSound(i) }, label = { Text("${snd?.emoji ?: "🔊"} ${Formatters.duration(p.atMs)} ✕") })
+                            }
+                        }
+                    }
+                }
+                Tool.COLOURS -> {
+                    SheetTitle("Visual", "How your post moves on screen.")
+                    ChipRow(VisualStyle.entries, selected = ui.style, label = { it.label }, onSelect = vm::setStyle, enabled = true)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp)) {
+                        VisualPalette.entries.forEach { p ->
+                            val selected = p == ui.palette
+                            Box(
+                                Modifier.size(42.dp).clip(CircleShape).background(Brush.linearGradient(listOf(p.primary, p.accent)))
+                                    .border(if (selected) 3.dp else 0.dp, Color.White, CircleShape)
+                                    .clickable { vm.setPalette(p) }
+                                    .semantics { contentDescription = "${p.label} colours" + if (selected) ", selected" else "" },
+                            )
+                        }
+                    }
+                }
+                Tool.TRIM -> {
+                    SheetTitle("Trim", "Drag the ends to keep the best part.")
+                    TrimPanel(ui, vm)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun RecorderPanel(ui: RecordUi, onStart: () -> Unit, onStop: () -> Unit) {
-    val recording = ui.phase == RecordPhase.RECORDING
-    val level by animateFloatAsState(if (recording) ui.level else 0f, label = "level")
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-        Text(
-            "${Formatters.duration(ui.elapsedMs)} / ${Formatters.duration(PostRepository.MAX_DURATION_MS)}",
-            fontSize = 34.sp,
-            fontWeight = FontWeight.Light,
-        )
-        Spacer(Modifier.height(24.dp))
-        // The ring grows with the input level, so you can see the mic is picking you up.
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(180.dp)) {
-            Box(
-                Modifier.size((96 + 84 * level).dp).clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = if (recording) 0.18f else 0f)),
-            )
-            FilledIconButton(
-                onClick = if (recording) onStop else onStart,
-                shape = CircleShape,
-                modifier = Modifier.size(96.dp),
-                colors = if (recording) IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.error)
-                else IconButtonDefaults.filledIconButtonColors(),
-            ) {
-                Icon(if (recording) Icons.Filled.Stop else Icons.Filled.Mic, if (recording) "Stop recording" else "Start recording",
-                    Modifier.size(44.dp))
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-        Text(
-            if (recording) "Recording… tap to stop" else "Tap to start recording. Up to 2 minutes.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
+private fun SheetTitle(title: String, line: String) {
+    Text(title, fontFamily = Unbounded, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = Rift.Starlight)
+    Text(line, color = Rift.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp, bottom = 12.dp))
 }
 
 @Composable
-private fun ReviewPanel(ui: RecordUi, vm: RecordViewModel) {
-    val busy = ui.phase == RecordPhase.PUBLISHING
-    var studioOpen by rememberSaveable { mutableStateOf(false) }
-    if (studioOpen) StudioScreen(ui, vm, onClose = { studioOpen = false })
+private fun TrimPanel(ui: RecordUi, vm: RecordViewModel) {
     val clip = ui.clipMs.coerceAtLeast(1)
-    val previewing = ui.previewPositionMs != null
-    Column(Modifier.fillMaxWidth()) {
-        // ── Trim
-        SectionTitle("Trim")
-        Box(Modifier.fillMaxWidth().height(64.dp)) {
-            // Bars outside the kept range are dimmed; the played part of a preview is highlighted.
-            val keepStart = ui.trimStartMs.toFloat() / clip
-            val keepEnd = ui.trimEndMs.toFloat() / clip
-            Waveform(
-                bars = ui.waveform.mapIndexed { i, v ->
-                    val at = (i + 0.5f) / ui.waveform.size
-                    if (at < keepStart || at > keepEnd) v * 0.35f else v
-                },
-                progress = ui.previewPositionMs?.let { (ui.trimStartMs + it).toFloat() / clip } ?: 0f,
-                playedColor = MaterialTheme.colorScheme.primary,
-                idleColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-                modifier = Modifier.fillMaxSize(),
+    Box(Modifier.fillMaxWidth().height(64.dp)) {
+        val keepStart = ui.trimStartMs.toFloat() / clip
+        val keepEnd = ui.trimEndMs.toFloat() / clip
+        Waveform(
+            bars = ui.waveform.mapIndexed { i, v -> val at = (i + 0.5f) / ui.waveform.size; if (at < keepStart || at > keepEnd) v * 0.35f else v },
+            progress = ui.previewPositionMs?.let { (ui.trimStartMs + it).toFloat() / clip } ?: 0f,
+            playedColor = Rift.Cyan, idleColor = Rift.Cyan.copy(alpha = 0.35f), modifier = Modifier.fillMaxSize(),
+        )
+    }
+    RangeSlider(
+        value = ui.trimStartMs.toFloat()..ui.trimEndMs.toFloat(),
+        onValueChange = { r -> vm.setTrim(r.start.toLong(), r.endInclusive.toLong()) },
+        valueRange = 0f..clip.toFloat(),
+        modifier = Modifier.systemGestureExclusion(), // keep the back gesture off the handles
+    )
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(Formatters.duration(ui.trimStartMs), color = Rift.Haze, fontSize = 12.sp)
+        Text("Length ${Formatters.duration(ui.trimmedMs)}", color = Rift.Starlight, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Text(Formatters.duration(ui.trimEndMs), color = Rift.Haze, fontSize = 12.sp)
+    }
+    if (ui.trimmedMs < PostRepository.MIN_DURATION_MS) Text("Keep at least 1 second.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+}
+
+// ── 3. Details and post ───────────────────────────────────────────────────────────────────
+
+@Composable
+private fun DetailsScreen(ui: RecordUi, vm: RecordViewModel, onBack: () -> Unit) {
+    val busy = ui.phase == RecordPhase.PUBLISHING
+    Column(Modifier.fillMaxSize().background(Rift.Void).imePadding()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
+            IconButton(onClick = onBack, enabled = !busy) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to editing", tint = Color.White) }
+            Text("Post", fontFamily = Unbounded, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, color = Rift.Starlight)
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(width = 96.dp, height = 140.dp).clip(RoundedCornerShape(16.dp)).clickable { vm.togglePreview() }) {
+                    VoiceVisual(
+                        style = ui.style, palette = ui.palette,
+                        levels = { val p = vm.livePositionMs(); val e = vm.ui.value.envelope; if (p != null && e != null) e.at(p) else demoLevels() },
+                        progress = { 0f }, waveform = ui.waveform, modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                Spacer(Modifier.width(14.dp))
+                Column {
+                    Text("${ui.look.emoji} ${ui.look.label}", color = Rift.Starlight, fontWeight = FontWeight.SemiBold)
+                    Text(Formatters.duration(ui.trimmedMs), color = Rift.Muted)
+                    Text(if (ui.looping) "Tap to pause" else "Tap to listen", color = Rift.Cyan, fontSize = 13.sp)
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+            OutlinedTextField(
+                value = ui.title, onValueChange = vm::onTitle, enabled = !busy, singleLine = true,
+                label = { Text("Say what it's about (optional)") },
+                supportingText = { Text("${ui.title.length} / ${PostRepository.TITLE_MAX}") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(12.dp))
+            Text("Post to", color = Rift.Haze, fontWeight = FontWeight.Medium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 6.dp)) {
+                ui.communities.forEach { c ->
+                    FilterChip(
+                        selected = c.id == ui.communityId, enabled = !busy, onClick = { vm.selectCommunity(c.id) },
+                        leadingIcon = { CommunityIcon(c.iconUrl, c.name, 20.dp) }, label = { Text(c.name) },
+                    )
+                }
+            }
+            ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
+        }
+        Column(Modifier.padding(20.dp)) {
+            Box(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
+                    .background(if (ui.canPublish) Brush.horizontalGradient(listOf(Rift.Violet, Rift.Magenta)) else Brush.horizontalGradient(listOf(Rift.Nebula, Rift.Nebula)))
+                    .clickable(enabled = ui.canPublish && !ui.rendering && !busy, onClick = vm::publish)
+                    .padding(vertical = 16.dp)
+                    .semantics { role = Role.Button },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (busy) CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
+                else Text(if (ui.communityId == null) "Pick a community" else "Post", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+            }
+            Text(
+                "Effects are applied on your phone. Only the finished clip is uploaded.",
+                color = Rift.Muted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             )
         }
-        RangeSlider(
-            value = ui.trimStartMs.toFloat()..ui.trimEndMs.toFloat(),
-            onValueChange = { r -> vm.setTrim(r.start.toLong(), r.endInclusive.toLong()) },
-            valueRange = 0f..clip.toFloat(),
-            enabled = !busy,
-            // The handles sit near the screen edges, where the system back gesture lives.
-            // Without this, dragging the start handle can close the screen.
-            modifier = Modifier.systemGestureExclusion(),
-        )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(Formatters.duration(ui.trimStartMs), style = MaterialTheme.typography.labelMedium)
-            Text("Length ${Formatters.duration(ui.trimmedMs)}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
-            Text(Formatters.duration(ui.trimEndMs), style = MaterialTheme.typography.labelMedium)
-        }
-        if (ui.trimmedMs < PostRepository.MIN_DURATION_MS) {
-            Text("Keep at least 1 second.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-        }
-
-        // ── Preview (with everything applied)
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(onClick = vm::togglePreview, enabled = !busy && !ui.rendering, modifier = Modifier.weight(1f)) {
-                Icon(if (previewing) Icons.Filled.Pause else Icons.Filled.PlayArrow, null)
-                Text(if (previewing) " Stop" else " Preview")
-            }
-            OutlinedButton(onClick = vm::discard, enabled = !busy, modifier = Modifier.weight(1f)) {
-                Icon(Icons.Outlined.Refresh, null)
-                Text(" Re-record")
-            }
-        }
-        if (ui.rendering) {
-            LinearProgressIndicator(
-                progress = { ui.renderProgress },
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            )
-            Text("Applying…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-
-        // ── Look: live preview of the visual
-        Spacer(Modifier.height(20.dp))
-        SectionTitle("Look")
-        val env = ui.envelope
-        VoiceVisual(
-            style = ui.style,
-            palette = ui.palette,
-            levels = {
-                val pos = ui.previewPositionMs
-                if (pos != null && env != null) env.at(pos) else demoLevels()
-            },
-            progress = { ui.previewPositionMs?.let { it.toFloat() / ui.trimmedMs.coerceAtLeast(1) } ?: 0f },
-            waveform = ui.waveform,
-            modifier = Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(20.dp)),
-        )
-        Text(
-            if (previewing) "This is what listeners will see." else "Tap Preview to see it move with your voice.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 6.dp),
-        )
-        Spacer(Modifier.height(8.dp))
-        ChipRow(VisualStyle.entries, selected = ui.style, label = { it.label }, onSelect = vm::setStyle, enabled = !busy)
-        Spacer(Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-            VisualPalette.entries.forEach { p ->
-                val selected = p == ui.palette
-                Box(
-                    Modifier.size(40.dp).clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(p.primary, p.accent)))
-                        .border(if (selected) 3.dp else 0.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                        .clickable(enabled = !busy) { vm.setPalette(p) }
-                        .semantics { contentDescription = "${p.label} colours" + if (selected) ", selected" else "" },
-                )
-            }
-        }
-
-        // ── Sound: everything lives in the studio
-        Spacer(Modifier.height(20.dp))
-        SectionTitle("Sound")
-        StudioCard(ui, enabled = !busy, onOpen = { studioOpen = true })
-
-        Spacer(Modifier.height(20.dp))
-        PrimaryButton("Publish", vm::publish, enabled = ui.canPublish && !ui.rendering, loading = busy)
-        Text(
-            "Effects are applied on your phone. Only the finished clip is uploaded; the raw recording never leaves your phone.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-        )
     }
 }
 

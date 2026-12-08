@@ -76,6 +76,11 @@ import app.voicespace.ui.settings.SettingsScreen
 import kotlinx.serialization.Serializable
 import kotlin.reflect.KClass
 
+/** App-wide screen chrome switches (e.g. the recorder's full-screen editor hides the bottom bar). */
+object Chrome {
+    val hideBottomBar = androidx.compose.runtime.mutableStateOf(false)
+}
+
 @Serializable object HomeRoute
 @Serializable object DiscoverRoute
 @Serializable object RecordRoute
@@ -108,7 +113,7 @@ fun MainScaffold() {
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
     val destination = backStack?.destination
-    val showBar = tabs.any { tab -> destination?.hierarchy?.any { it.hasRoute(tab.routeClass) } == true }
+    val showBar = tabs.any { tab -> destination?.hierarchy?.any { it.hasRoute(tab.routeClass) } == true } && !Chrome.hideBottomBar.value
     // Unread badge on Chats: refreshed live and whenever the screen changes.
     val chats: app.voicespace.ui.chat.ChatsViewModel = androidx.hilt.navigation.compose.hiltViewModel()
     val chatsUi by chats.ui.collectAsStateWithLifecycle()
