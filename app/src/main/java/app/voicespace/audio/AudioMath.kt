@@ -16,6 +16,8 @@ object AudioMath {
 
     /** Visual envelope rate: values per second that drive the playback visuals. */
     const val ENVELOPE_FPS = 30
+    /** Clips longer than this (seconds) get a half-rate envelope. */
+    const val LONG_ENVELOPE_S = 60
 
     fun msToSamples(ms: Long, sampleRate: Int = SAMPLE_RATE): Int = (ms * sampleRate / 1000).toInt()
     fun samplesToMs(samples: Int, sampleRate: Int = SAMPLE_RATE): Long = samples * 1000L / sampleRate
@@ -60,8 +62,11 @@ object AudioMath {
      * (~300 Hz – 3 kHz) and treble (> 3 kHz) levels, [ENVELOPE_FPS] times a second.
      */
     fun visualEnvelope(x: FloatArray, sampleRate: Int = SAMPLE_RATE): VisualEnvelope {
+        // Long posts use fewer frames a second, so the stored JSON stays small (under the
+        // server's size limit) — 15 a second still looks smooth after the visual's easing.
+        val fps = if (x.size > sampleRate * LONG_ENVELOPE_S) ENVELOPE_FPS / 2 else ENVELOPE_FPS
         // All four curves in one pass, filtering sample by sample (no copies of the clip).
-        val frame = max(1, sampleRate / ENVELOPE_FPS)
+        val frame = max(1, sampleRate / fps)
         val frames = (x.size + frame - 1) / frame
         val sums = Array(4) { DoubleArray(frames) }
         val low = app.voicespace.audio.dsp.Biquad.lowPass(300.0, sampleRate)
@@ -80,7 +85,7 @@ object AudioMath {
             val n = min(x.size, (i + 1) * frame) - i * frame
             sqrt(s[i] / n).toFloat()
         }))
-        return VisualEnvelope(fps = ENVELOPE_FPS, rms = curve(sums[0]), low = curve(sums[1]), mid = curve(sums[2]), high = curve(sums[3]))
+        return VisualEnvelope(fps = fps, rms = curve(sums[0]), low = curve(sums[1]), mid = curve(sums[2]), high = curve(sums[3]))
     }
 
     /** Scale so the maximum is 1; near-silence (max below -50 dBFS) is left as is. */

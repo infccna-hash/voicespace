@@ -595,6 +595,8 @@ class RecordViewModel @Inject constructor(
         if (!s.canPublish) return
         val communityId = s.communityId ?: return
         stopPreview()
+        // Keep only the finished mix; the rest can be rebuilt if publishing fails.
+        prefetchJob?.cancel(); colouredCache = null
         _ui.update { it.copy(phase = RecordPhase.PUBLISHING, error = null) }
         viewModelScope.launch {
             val file = File(context.cacheDir, "upload-${UUID.randomUUID()}.m4a")

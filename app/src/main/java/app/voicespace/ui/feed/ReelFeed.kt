@@ -79,6 +79,7 @@ import app.voicespace.ui.visual.VisualStyle
 import app.voicespace.ui.visual.VoiceVisual
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 
 /**
  * Full-screen, swipe-up feed: one post per screen, its visual moving with the voice.
@@ -120,7 +121,9 @@ fun ReelFeed(
     LaunchedEffect(posts) { player.syncQueue(queueKey, posts) }
     // When the player moves on by itself (end of a post, or a car/headset "next" button), follow it.
     LaunchedEffect(Unit) {
-        snapshotFlow { player.ui.value.let { if (it.queueKey == queueKey) it.post?.id else null } }
+        // player.ui is a StateFlow, not Compose state: collect it directly (snapshotFlow would
+        // read it once and never see the player move on).
+        player.ui.map { if (it.queueKey == queueKey) it.post?.id else null }
             .distinctUntilChanged()
             .collect { id ->
                 val i = latest.indexOfFirst { it.id == id }
@@ -129,7 +132,8 @@ fun ReelFeed(
     }
     // The end of the queue: fetch more (For You refills itself).
     LaunchedEffect(Unit) {
-        snapshotFlow { player.ui.value.let { it.ended && it.queueKey == queueKey } }
+        player.ui.map { it.ended && it.queueKey == queueKey }
+            .distinctUntilChanged()
             .filter { it }
             .collect { actions.onQueueEnd() }
     }

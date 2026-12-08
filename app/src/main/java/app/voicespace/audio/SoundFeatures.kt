@@ -46,8 +46,8 @@ object SoundFeatures {
 
         val meanDb = if (voiced.isEmpty()) -60.0 else 20 * log10(voiced.average().coerceAtLeast(1e-6))
         val total = energy(x).coerceAtLeast(1e-12)
-        val high = energy(filtered(x, Biquad.highPass(3000.0, sr), Biquad.highPass(3000.0, sr))) / total
-        val low = energy(filtered(x, Biquad.lowPass(250.0, sr), Biquad.lowPass(250.0, sr))) / total
+        val high = filteredEnergy(x, Biquad.highPass(3000.0, sr), Biquad.highPass(3000.0, sr)) / total
+        val low = filteredEnergy(x, Biquad.lowPass(250.0, sr), Biquad.lowPass(250.0, sr)) / total
         val pitch = medianPitch(x, voicedIdx, frame, sr)
         val voicedSeconds = voiced.size * 0.02
         val pace = if (voicedSeconds < 0.5) 0.0 else syllables(rms, top) / voicedSeconds
@@ -81,7 +81,12 @@ object SoundFeatures {
 
     private fun energy(x: FloatArray): Double { var s = 0.0; for (v in x) s += v * v; return s }
 
-    private fun filtered(x: FloatArray, vararg f: Biquad): FloatArray = x.copyOf().also { y -> f.forEach { it.processInPlace(y) } }
+    /** Energy of [x] through the filters, sample by sample (no copy of the clip). */
+    private fun filteredEnergy(x: FloatArray, vararg f: Biquad): Double {
+        var s = 0.0
+        for (v0 in x) { var v = v0.toDouble(); for (b in f) v = b.process(v).toFloat().toDouble(); s += v * v }
+        return s
+    }
 
     /** Rises of the loudness curve through its mid level: a rough syllable count. */
     private fun syllables(rms: FloatArray, top: Float): Int {

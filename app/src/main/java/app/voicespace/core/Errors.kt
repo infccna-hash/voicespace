@@ -12,6 +12,7 @@ fun Throwable.userMessage(): String = when (this) {
         code == "23505" -> "That name is already taken."
         message?.contains("age_requirement_not_met") == true -> "You must be 13 or older to use VoiceSpace."
         code == "42501" -> "You don't have permission to do that."
+        code == "23514" -> "The server refused this (it didn't pass a check). Update the app, or tell us if it keeps happening."
         else -> "Something went wrong. Please try again."
     }
     is AuthRestException -> when (errorCode) {
@@ -28,6 +29,7 @@ fun Throwable.userMessage(): String = when (this) {
         else -> errorDescription.substringBeforeLast(": ").ifBlank { "Something went wrong. Please try again." }
     }
     is HttpRequestException -> "Can't reach VoiceSpace. Check your connection."
+    is OutOfMemoryError -> "Your phone ran out of memory. Try a shorter clip, or close other apps."
     else -> message?.takeIf { it.length < 160 } ?: "Something went wrong. Please try again."
 }
 
